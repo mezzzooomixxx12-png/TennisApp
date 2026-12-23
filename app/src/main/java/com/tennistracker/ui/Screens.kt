@@ -28,6 +28,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tennistracker.data.MatchRecord
+import com.tennistracker.data.MatchType
 import com.tennistracker.data.Skill
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -41,14 +42,18 @@ enum class AppTab(val title: String) {
 }
 
 // ============================================================
-// LOG MATCH — After-match score input + 1-10 feel sliders
+// LOG MATCH — Singles/Doubles + Score input + 1-10 feel sliders
 // ============================================================
 
 @Composable
 fun LogMatchScreen(
     onSave: (MatchRecord) -> Unit
 ) {
+    var matchType by remember { mutableStateOf(MatchType.SINGLES) }
     var opponent by remember { mutableStateOf("") }
+    var partner by remember { mutableStateOf("") }
+    var opponent2 by remember { mutableStateOf("") }
+
     var set1You by remember { mutableStateOf(6) }
     var set1Opp by remember { mutableStateOf(4) }
     var set2You by remember { mutableStateOf(3) }
@@ -89,14 +94,73 @@ fun LogMatchScreen(
             color = TextPrimary
         )
 
-        OutlinedTextField(
-            value = opponent,
-            onValueChange = { opponent = it },
-            label = { Text("Opponent name") },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            shape = RoundedCornerShape(12.dp)
-        )
+        // Singles / Doubles selector
+        SectionCard("MATCH TYPE") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                MatchType.entries.forEach { type ->
+                    val selected = matchType == type
+                    FilterChip(
+                        selected = selected,
+                        onClick = { matchType = type },
+                        label = {
+                            Text(
+                                type.label,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                            )
+                        },
+                        modifier = Modifier.weight(1f),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = AccentRed.copy(alpha = 0.2f),
+                            selectedLabelColor = AccentRed
+                        )
+                    )
+                }
+            }
+
+            if (matchType == MatchType.SINGLES) {
+                OutlinedTextField(
+                    value = opponent,
+                    onValueChange = { opponent = it },
+                    label = { Text("Opponent name") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp)
+                )
+            } else {
+                OutlinedTextField(
+                    value = partner,
+                    onValueChange = { partner = it },
+                    label = { Text("Your partner") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp)
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = opponent,
+                        onValueChange = { opponent = it },
+                        label = { Text("Opponent 1") },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                    OutlinedTextField(
+                        value = opponent2,
+                        onValueChange = { opponent2 = it },
+                        label = { Text("Opponent 2") },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                }
+            }
+        }
 
         // Score input
         SectionCard("SCORE (BO2 + 10-POINT MATCH TIEBREAK)") {
@@ -130,13 +194,13 @@ fun LogMatchScreen(
             }
         }
 
-        // Live radar preview
+        // Live radar preview (7 axes now)
         SectionCard("FEEL RADAR PREVIEW") {
             PlaystyleRadarChart(
                 labels = Skill.entries.map { it.short },
                 primaryValues = Skill.entries.map { (ratings[it] ?: 6).toFloat() },
                 primaryLabelValues = Skill.entries.map { (ratings[it] ?: 6).toString() },
-                modifier = Modifier.fillMaxWidth().height(260.dp)
+                modifier = Modifier.fillMaxWidth().height(280.dp)
             )
         }
 
@@ -178,7 +242,10 @@ fun LogMatchScreen(
         Button(
             onClick = {
                 val record = MatchRecord(
-                    opponent = opponent.ifBlank { "Opponent" },
+                    matchType = matchType,
+                    opponent = opponent.ifBlank { if (matchType == MatchType.DOUBLES) "Opponent 1" else "Opponent" },
+                    partner = if (matchType == MatchType.DOUBLES) partner.trim() else "",
+                    opponent2 = if (matchType == MatchType.DOUBLES) opponent2.trim() else "",
                     set1You = set1You,
                     set1Opp = set1Opp,
                     set2You = set2You,
@@ -278,7 +345,7 @@ fun MatchSummaryScreen(
             }
             Column {
                 Text(
-                    "PLAYSTYLE",
+                    "PLAYSTYLE · ${match.matchType.label.uppercase()}",
                     style = MaterialTheme.typography.labelMedium,
                     color = TextMuted,
                     letterSpacing = 1.sp
@@ -302,8 +369,13 @@ fun MatchSummaryScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column {
-                Text(match.opponent, fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 18.sp)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    match.matchupLine,
+                    fontWeight = FontWeight.Bold,
+                    color = TextPrimary,
+                    fontSize = 16.sp
+                )
                 Text(match.scoreSummary, color = TextMuted, fontWeight = FontWeight.Medium)
                 Text(
                     SimpleDateFormat("dd MMM yyyy · HH:mm", Locale.getDefault()).format(Date(match.timestamp)),
@@ -340,7 +412,7 @@ fun MatchSummaryScreen(
                 primaryValues = primary,
                 primaryLabelValues = primaryDisplay,
                 secondaryValues = secondary,
-                modifier = Modifier.fillMaxWidth().height(300.dp)
+                modifier = Modifier.fillMaxWidth().height(320.dp)
             )
 
             Row(
@@ -419,6 +491,12 @@ fun HistoryScreen(
     matches: List<MatchRecord>,
     onSelectMatch: (MatchRecord) -> Unit
 ) {
+    var filter by remember { mutableStateOf<MatchType?>(null) } // null = All
+
+    val filtered = remember(matches, filter) {
+        if (filter == null) matches else matches.filter { it.matchType == filter }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -434,13 +512,30 @@ fun HistoryScreen(
             color = TextPrimary
         )
 
-        if (matches.isEmpty()) {
+        // Filter row: All / Singles / Doubles
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf<MatchType?>(null, MatchType.SINGLES, MatchType.DOUBLES).forEach { opt ->
+                val selected = filter == opt
+                FilterChip(
+                    selected = selected,
+                    onClick = { filter = opt },
+                    label = { Text(opt?.label ?: "All") },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = AccentRed.copy(alpha = 0.2f),
+                        selectedLabelColor = AccentRed
+                    )
+                )
+            }
+        }
+
+        if (filtered.isEmpty()) {
             Box(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    "No matches yet.\nLog your first match in the 'Log' tab.",
+                    if (matches.isEmpty()) "No matches yet.\nLog your first match in the 'Log' tab."
+                    else "No ${filter?.label ?: ""} matches yet.",
                     color = TextMuted,
                     textAlign = TextAlign.Center
                 )
@@ -450,7 +545,7 @@ fun HistoryScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
-                items(matches.reversed()) { match ->
+                items(filtered.reversed()) { match ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -462,7 +557,42 @@ fun HistoryScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(match.opponent, fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 16.sp)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    match.opponent,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TextPrimary,
+                                    fontSize = 16.sp
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(
+                                            if (match.matchType == MatchType.DOUBLES)
+                                                AccentTeal.copy(alpha = 0.2f)
+                                            else
+                                                BgPanel2
+                                        )
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        match.matchType.label.uppercase(),
+                                        color = if (match.matchType == MatchType.DOUBLES) AccentTeal else TextMuted,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                            if (match.matchType == MatchType.DOUBLES && match.partner.isNotBlank()) {
+                                Text(
+                                    "with ${match.partner}",
+                                    color = TextMuted,
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
                             Text(match.scoreSummary, color = TextMuted, style = MaterialTheme.typography.bodySmall)
                             Text(
                                 match.archetype,
@@ -492,27 +622,33 @@ fun HistoryScreen(
 }
 
 // ============================================================
-// SUMMARY TAB — all-time match-feel graph
+// SUMMARY TAB — all-time match-feel graph (with Singles/Doubles filter)
 // ============================================================
 
 @Composable
 fun AllTimeSummaryScreen(matches: List<MatchRecord>) {
-    val allAvg = remember(matches) {
+    var filter by remember { mutableStateOf<MatchType?>(null) } // null = All
+
+    val filtered = remember(matches, filter) {
+        if (filter == null) matches else matches.filter { it.matchType == filter }
+    }
+
+    val allAvg = remember(filtered) {
         Skill.entries.associateWith { skill ->
-            if (matches.isEmpty()) 0.0
-            else matches.map { it.ratings[skill] ?: 5 }.average()
+            if (filtered.isEmpty()) 0.0
+            else filtered.map { it.ratings[skill] ?: 6 }.average()
         }
     }
-    val recentAvg = remember(matches) {
-        val recent = matches.takeLast(5)
+    val recentAvg = remember(filtered) {
+        val recent = filtered.takeLast(5)
         Skill.entries.associateWith { skill ->
             if (recent.isEmpty()) 0.0
-            else recent.map { it.ratings[skill] ?: 5 }.average()
+            else recent.map { it.ratings[skill] ?: 6 }.average()
         }
     }
-    val wins = matches.count { it.wonMatch }
-    val losses = matches.size - wins
-    val avgOverall = if (matches.isEmpty()) 0.0 else matches.map { it.overallRating }.average()
+    val wins = filtered.count { it.wonMatch }
+    val losses = filtered.size - wins
+    val avgOverall = if (filtered.isEmpty()) 0.0 else filtered.map { it.overallRating }.average()
 
     Column(
         modifier = Modifier
@@ -530,8 +666,28 @@ fun AllTimeSummaryScreen(matches: List<MatchRecord>) {
             color = TextPrimary
         )
 
-        if (matches.isEmpty()) {
-            Text("Complete matches to populate your all-time feel profile.", color = TextMuted)
+        // Filter: All / Singles / Doubles
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf<MatchType?>(null, MatchType.SINGLES, MatchType.DOUBLES).forEach { opt ->
+                val selected = filter == opt
+                FilterChip(
+                    selected = selected,
+                    onClick = { filter = opt },
+                    label = { Text(opt?.label ?: "All") },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = AccentRed.copy(alpha = 0.2f),
+                        selectedLabelColor = AccentRed
+                    )
+                )
+            }
+        }
+
+        if (filtered.isEmpty()) {
+            Text(
+                if (matches.isEmpty()) "Complete matches to populate your all-time feel profile."
+                else "No ${filter?.label ?: ""} matches yet.",
+                color = TextMuted
+            )
             return@Column
         }
 
@@ -539,18 +695,24 @@ fun AllTimeSummaryScreen(matches: List<MatchRecord>) {
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            MiniStat("Matches", "${matches.size}", TextPrimary, Modifier.weight(1f))
-            MiniStat("Win Rate", "${wins * 100 / matches.size}%", AccentGreen, Modifier.weight(1f))
+            MiniStat("Matches", "${filtered.size}", TextPrimary, Modifier.weight(1f))
+            MiniStat("Win Rate", "${wins * 100 / filtered.size}%", AccentGreen, Modifier.weight(1f))
             MiniStat("Avg Feel", String.format(Locale.US, "%.1f", avgOverall), AccentRed, Modifier.weight(1f))
         }
 
-        SectionCard("ALL-TIME MATCH-FEEL GRAPH") {
+        SectionCard(
+            when (filter) {
+                null -> "ALL-TIME MATCH-FEEL GRAPH"
+                MatchType.SINGLES -> "SINGLES MATCH-FEEL GRAPH"
+                MatchType.DOUBLES -> "DOUBLES MATCH-FEEL GRAPH"
+            }
+        ) {
             PlaystyleRadarChart(
                 labels = Skill.entries.map { it.short },
                 primaryValues = Skill.entries.map { (allAvg[it] ?: 0.0).toFloat() },
                 primaryLabelValues = Skill.entries.map { String.format(Locale.US, "%.1f", allAvg[it] ?: 0.0) },
                 secondaryValues = Skill.entries.map { (recentAvg[it] ?: 0.0).toFloat() },
-                modifier = Modifier.fillMaxWidth().height(300.dp)
+                modifier = Modifier.fillMaxWidth().height(320.dp)
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
