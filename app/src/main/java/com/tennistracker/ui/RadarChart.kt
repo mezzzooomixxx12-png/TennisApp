@@ -27,8 +27,8 @@ import kotlin.math.sin
 @Composable
 fun PlaystyleRadarChart(
     labels: List<String>,
-    primaryValues: List<Float>,          // 0f..10f — your match
-    primaryLabelValues: List<String>,    // numbers shown under each axis
+    primaryValues: List<Float>,           // 0f..10f — your match
+    primaryLabelValues: List<String>,     // numbers shown under each axis
     secondaryValues: List<Float>? = null, // 0f..10f — history comparison
     modifier: Modifier = Modifier
 ) {
@@ -39,7 +39,9 @@ fun PlaystyleRadarChart(
             val n = labels.size
             if (n < 3) return@Canvas
             val center = Offset(size.width / 2f, size.height / 2f)
-            val maxRadius = (size.minDimension / 2f) * 0.58f
+            // Slightly tighter radius for 7 axes so outer labels have breathing room
+            val radiusFactor = if (n >= 7) 0.49f else 0.55f
+            val maxRadius = (size.minDimension / 2f) * radiusFactor
             val stepAngle = (2.0 * PI / n).toFloat()
 
             fun pointAt(index: Int, fraction: Float): Offset {
@@ -48,7 +50,7 @@ fun PlaystyleRadarChart(
                 return Offset(center.x + cos(angle) * r, center.y + sin(angle) * r)
             }
 
-            // 1. Hex rings
+            // 1. Polygon rings
             listOf(0.2f, 0.4f, 0.6f, 0.8f, 1.0f).forEach { frac ->
                 val path = Path()
                 for (i in 0 until n) {
@@ -131,21 +133,24 @@ fun PlaystyleRadarChart(
             // 6. Vertex dots
             for (i in 0 until n) {
                 val p = pointAt(i, primaryValues.getOrElse(i) { 0f } / 10f)
-                drawCircle(color = AccentRed, radius = 5.dp.toPx(), center = p)
-                drawCircle(color = Color.White, radius = 2.2.dp.toPx(), center = p)
+                drawCircle(color = AccentRed, radius = 4.5.dp.toPx(), center = p)
+                drawCircle(color = Color.White, radius = 2.dp.toPx(), center = p)
             }
 
-            // 7. Axis labels — label on top line, value beneath (like screenshot)
-            val gap = 2.dp.toPx()
+            // 7. Axis labels + values
+            val gap = 1.5.dp.toPx()
+            val labelAnchor = if (n >= 7) 1.23f else 1.27f
+            val labelFont = if (n >= 7) 8.5.sp else 10.sp
+
             for (i in 0 until n) {
-                val anchor = pointAt(i, 1.28f)
+                val anchor = pointAt(i, labelAnchor)
                 val labelLayout = textMeasurer.measure(
                     text = labels.getOrElse(i) { "" },
                     style = TextStyle(
                         color = TextMuted,
-                        fontSize = 10.sp,
+                        fontSize = labelFont,
                         fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 0.5.sp,
+                        letterSpacing = 0.3.sp,
                         textAlign = TextAlign.Center
                     )
                 )
@@ -153,7 +158,7 @@ fun PlaystyleRadarChart(
                     text = primaryLabelValues.getOrElse(i) { "" },
                     style = TextStyle(
                         color = TextPrimary,
-                        fontSize = 12.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         textAlign = TextAlign.Center
                     )
