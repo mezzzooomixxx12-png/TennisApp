@@ -2,10 +2,16 @@ package com.tennistracker.data
 
 import java.util.UUID
 
+enum class MatchType(val label: String) {
+    SINGLES("Singles"),
+    DOUBLES("Doubles")
+}
+
 enum class Skill(val label: String, val short: String) {
     FOREHAND("Forehand", "FOREHAND"),
     BACKHAND("Backhand", "BACKHAND"),
     SERVE("Serve", "SERVE"),
+    VOLLEY("Volley", "VOLLEY"),
     SLICE("Slice", "SLICE"),
     RETURN("Return", "RETURN"),
     TACTIC("Tactic", "TACTIC")
@@ -14,18 +20,21 @@ enum class Skill(val label: String, val short: String) {
 data class MatchRecord(
     val id: String = UUID.randomUUID().toString(),
     val timestamp: Long = System.currentTimeMillis(),
+    val matchType: MatchType = MatchType.SINGLES,
     val opponent: String,
+    val partner: String = "",      // Your doubles partner
+    val opponent2: String = "",    // Second opponent in doubles
     val set1You: Int,
     val set1Opp: Int,
     val set2You: Int,
     val set2Opp: Int,
-    val mtbYou: Int?,   // Match Tiebreak points — only set when sets are 1-1
+    val mtbYou: Int?,              // Match Tiebreak points — only set when sets are 1-1
     val mtbOpp: Int?,
     val ratings: Map<Skill, Int>,  // 1..10 feel ratings
     val note: String = ""
 ) {
     val setsWonYou: Int get() = listOf(set1You > set1Opp, set2You > set2Opp).count { it }
-    val setsWonOpp: Int get() = listOf(set1Opp > set1You, set2Opp > set2You).count { it }
+    val setsWonOpp: Int get() = listOf(set1Opp > set1You, set2Opp > set2Opp).count { it }
     val isSplitSets: Boolean get() = setsWonYou == 1 && setsWonOpp == 1
 
     val wonMatch: Boolean
@@ -36,6 +45,20 @@ data class MatchRecord(
             val sb = StringBuilder("$set1You-$set1Opp  $set2You-$set2Opp")
             if (isSplitSets && mtbYou != null && mtbOpp != null) sb.append("  [$mtbYou-$mtbOpp]")
             return sb.toString()
+        }
+
+    /** Single-line matchup description for cards and summary banners */
+    val matchupLine: String
+        get() = if (matchType == MatchType.DOUBLES) {
+            val youSide = if (partner.isBlank()) "You" else "You & $partner"
+            val oppSide = when {
+                opponent.isBlank() -> "Opponents"
+                opponent2.isBlank() -> opponent
+                else -> "$opponent & $opponent2"
+            }
+            "$youSide vs $oppSide"
+        } else {
+            "vs ${opponent.ifBlank { "Opponent" }}"
         }
 
     val overallRating: Double
@@ -53,6 +76,7 @@ data class MatchRecord(
                 Skill.FOREHAND -> "FORCEFUL BASELINER"
                 Skill.BACKHAND -> "BACKHAND SNIPER"
                 Skill.SERVE -> "BIG SERVER"
+                Skill.VOLLEY -> "NET DOMINATOR"
                 Skill.SLICE -> "CRAFTY SLICER"
                 Skill.RETURN -> "RETURN SPECIALIST"
                 Skill.TACTIC -> "MASTER TACTICIAN"
