@@ -16,12 +16,21 @@ class MatchStore(private val context: Context) {
                 val o = arr.getJSONObject(i)
                 val ratingsObj = o.optJSONObject("ratings") ?: JSONObject()
                 val ratings = Skill.entries.associateWith { s ->
-                    ratingsObj.optInt(s.name, 5).coerceIn(1, 10)
+                    ratingsObj.optInt(s.name, 6).coerceIn(1, 10)
+                }
+                val typeName = o.optString("matchType", MatchType.SINGLES.name)
+                val matchType = try {
+                    MatchType.valueOf(typeName)
+                } catch (_: Exception) {
+                    MatchType.SINGLES
                 }
                 MatchRecord(
                     id = o.optString("id"),
                     timestamp = o.optLong("timestamp"),
+                    matchType = matchType,
                     opponent = o.optString("opponent", "Opponent"),
+                    partner = o.optString("partner", ""),
+                    opponent2 = o.optString("opponent2", ""),
                     set1You = o.optInt("set1You"),
                     set1Opp = o.optInt("set1Opp"),
                     set2You = o.optInt("set2You"),
@@ -44,7 +53,10 @@ class MatchStore(private val context: Context) {
                 val o = JSONObject()
                 o.put("id", m.id)
                 o.put("timestamp", m.timestamp)
+                o.put("matchType", m.matchType.name)
                 o.put("opponent", m.opponent)
+                o.put("partner", m.partner)
+                o.put("opponent2", m.opponent2)
                 o.put("set1You", m.set1You)
                 o.put("set1Opp", m.set1Opp)
                 o.put("set2You", m.set2You)
