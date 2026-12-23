@@ -11,6 +11,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Fix gradle.properties filename
+        run: |
+          if [ -f gradle.properties.txt ] && [ ! -f gradle.properties ]; then
+            mv gradle.properties.txt gradle.properties
+            echo "Renamed gradle.properties.txt -> gradle.properties"
+          fi
+
       - name: Verify project files
         run: |
           missing=0
