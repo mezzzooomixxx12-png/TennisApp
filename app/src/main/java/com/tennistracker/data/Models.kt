@@ -22,19 +22,19 @@ data class MatchRecord(
     val timestamp: Long = System.currentTimeMillis(),
     val matchType: MatchType = MatchType.SINGLES,
     val opponent: String,
-    val partner: String = "",      // Your doubles partner
-    val opponent2: String = "",    // Second opponent in doubles
+    val partner: String = "",
+    val opponent2: String = "",
     val set1You: Int,
     val set1Opp: Int,
     val set2You: Int,
     val set2Opp: Int,
-    val mtbYou: Int?,              // Match Tiebreak points — only set when sets are 1-1
+    val mtbYou: Int?,
     val mtbOpp: Int?,
-    val ratings: Map<Skill, Int>,  // 1..10 feel ratings
+    val ratings: Map<Skill, Int>,
     val note: String = ""
 ) {
     val setsWonYou: Int get() = listOf(set1You > set1Opp, set2You > set2Opp).count { it }
-    val setsWonOpp: Int get() = listOf(set1Opp > set1You, set2Opp > set2Opp).count { it }
+    val setsWonOpp: Int get() = listOf(set1Opp > set1You, set2Opp > set2You).count { it }
     val isSplitSets: Boolean get() = setsWonYou == 1 && setsWonOpp == 1
 
     val wonMatch: Boolean
@@ -47,19 +47,28 @@ data class MatchRecord(
             return sb.toString()
         }
 
-    /** Single-line matchup description for cards and summary banners */
-    val matchupLine: String
+    /** Zeigt bei Doppeln beide Gegner: "Opp1 & Opp2" */
+    val opponentsLine: String
         get() = if (matchType == MatchType.DOUBLES) {
-            val youSide = if (partner.isBlank()) "You" else "You & $partner"
-            val oppSide = when {
-                opponent.isBlank() -> "Opponents"
-                opponent2.isBlank() -> opponent
-                else -> "$opponent & $opponent2"
+            val o1 = opponent.trim()
+            val o2 = opponent2.trim()
+            when {
+                o1.isBlank() && o2.isBlank() -> "Opponents"
+                o2.isBlank() -> o1
+                o1.isBlank() -> o2
+                else -> "$o1 & $o2"
             }
-            "$youSide vs $oppSide"
-        } else {
-            "vs ${opponent.ifBlank { "Opponent" }}"
-        }
+        } else opponent.trim().ifBlank { "Opponent" }
+
+    val teamLine: String
+        get() = if (matchType == MatchType.DOUBLES) {
+            val p = partner.trim()
+            if (p.isBlank()) "You" else "You & $p"
+        } else "You"
+
+    val matchupLine: String
+        get() = if (matchType == MatchType.DOUBLES) "$teamLine vs $opponentsLine"
+        else "vs $opponentsLine"
 
     val overallRating: Double
         get() = ratings.values.average().let { if (it.isNaN()) 0.0 else it }
