@@ -40,6 +40,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         store.save(matches)
     }
 
+    fun updateMatch(record: MatchRecord) {
+        matches = matches.map { if (it.id == record.id) record else it }
+        store.save(matches)
+    }
+
+    fun deleteMatch(id: String) {
+        matches = matches.filterNot { it.id == id }
+        store.save(matches)
+    }
+
     fun setWeeklyHours(key: String, hours: Float) {
         weeklyHours = weeklyHours + (key to hours.coerceIn(0f, 60f))
         store.saveWeeklyHours(weeklyHours)
@@ -64,105 +74,145 @@ class MainActivity : ComponentActivity() {
                 var tab by remember { mutableStateOf(AppTab.MENU) }
                 var detailMatch by remember { mutableStateOf<MatchRecord?>(null) }
                 var teammateDetail by remember { mutableStateOf<String?>(null) }
+                var rivalDetail by remember { mutableStateOf<String?>(null) }
+                var editTarget by remember { mutableStateOf<MatchRecord?>(null) }
 
                 Surface(modifier = Modifier.fillMaxSize().background(Parchment)) {
                     Box(modifier = Modifier.fillMaxSize()) {
+                        val e = editTarget
                         val m = detailMatch
                         val t = teammateDetail
-                        if (m != null) {
-                            MatchSummaryScreen(
-                                match = m,
-                                historyAvg = vm.historyAverage(excludeId = m.id),
-                                onBack = { detailMatch = null }
-                            )
-                        } else if (t != null) {
-                            TeammateDetailScreen(
-                                teammate = t,
-                                matches = vm.matches,
-                                allMatches = vm.matches,
-                                onBack = { teammateDetail = null },
-                                onSelectMatch = { detailMatch = it }
-                            )
-                        } else {
-                            when (tab) {
-                                AppTab.MENU -> MenuScreen(
-                                    matches = vm.matches,
-                                    weeklyHours = vm.weeklyHours,
-                                    onSetWeeklyHours = { k, h -> vm.setWeeklyHours(k, h) },
-                                    onGoLog = { tab = AppTab.LOG },
-                                    onGoHistory = { tab = AppTab.HISTORY },
-                                    onGoTeam = { tab = AppTab.TEAM },
-                                    onGoSummary = { tab = AppTab.SUMMARY }
-                                )
-                                AppTab.LOG -> LogMatchScreen(
-                                    onSave = { record ->
-                                        vm.addMatch(record)
-                                        tab = AppTab.HISTORY
-                                        detailMatch = record
-                                    }
-                                )
-                                AppTab.HISTORY -> HistoryScreen(
-                                    matches = vm.matches,
-                                    onSelectMatch = { detailMatch = it }
-                                )
-                                AppTab.TEAM -> TeammatesScreen(
-                                    matches = vm.matches,
-                                    onSelect = { teammateDetail = it }
-                                )
-                                AppTab.SUMMARY -> AllTimeSummaryScreen(
-                                    matches = vm.matches,
-                                    weeklyHours = vm.weeklyHours
+                        val r = rivalDetail
+
+                        when {
+                            e != null -> {
+                                LogMatchScreen(
+                                    initialRecord = e,
+                                    onSave = { updated ->
+                                        vm.updateMatch(updated)
+                                        editTarget = null
+                                        detailMatch = updated
+                                    },
+                                    onCancel = { editTarget = null }
                                 )
                             }
+                            m != null -> {
+                                MatchSummaryScreen(
+                                    match = m,
+                                    historyAvg = vm.historyAverage(excludeId = m.id),
+                                    allMatches = vm.matches,
+                                    onEdit = {
+                                        editTarget = m
+                                        detailMatch = null
+                                    },
+                                    onDelete = {
+                                        vm.deleteMatch(m.id)
+                                        detailMatch = null
+                                    },
+                                    onBack = { detailMatch = null }
+                                )
+                            }
+                            t != null -> {
+                                TeammateDetailScreen(
+                                    teammate = t,
+                                    matches = vm.matches,
+                                    allMatches = vm.matches,
+                                    onBack = { teammateDetail = null },
+                                    onSelectMatch = { detailMatch = it }
+                                )
+                            }
+                            r != null -> {
+                                RivalDetailScreen(
+                                    rivalName = r,
+                                    allMatches = vm.matches,
+                                    onBack = { rivalDetail = null },
+                                    onSelectMatch = { detailMatch = it }
+                                )
+                            }
+                            else -> {
+                                when (tab) {
+                                    AppTab.MENU -> MenuScreen(
+                                        matches = vm.matches,
+                                        weeklyHours = vm.weeklyHours,
+                                        onSetWeeklyHours = { k, h -> vm.setWeeklyHours(k, h) },
+                                        onGoLog = { tab = AppTab.LOG },
+                                        onGoHistory = { tab = AppTab.HISTORY },
+                                        onGoTeam = { tab = AppTab.TEAM },
+                                        onGoSummary = { tab = AppTab.SUMMARY }
+                                    )
+                                    AppTab.LOG -> LogMatchScreen(
+                                        initialRecord = null,
+                                        onSave = { record ->
+                                            vm.addMatch(record)
+                                            tab = AppTab.HISTORY
+                                            detailMatch = record
+                                        },
+                                        onCancel = { tab = AppTab.MENU }
+                                    )
+                                    AppTab.HISTORY -> HistoryScreen(
+                                        matches = vm.matches,
+                                        onSelectMatch = { detailMatch = it }
+                                    )
+                                    AppTab.TEAM -> PlayersScreen(
+                                        matches = vm.matches,
+                                        onSelectTeammate = { teammateDetail = it },
+                                        onSelectRival = { rivalDetail = it }
+                                    )
+                                    AppTab.SUMMARY -> AllTimeSummaryScreen(
+                                        matches = vm.matches,
+                                        weeklyHours = vm.weeklyHours
+                                    )
+                                }
 
-                            Column(modifier = Modifier.align(Alignment.BottomCenter)) {
-                                HorizontalDivider(color = RuleLine, thickness = 1.dp)
-                                NavigationBar(
-                                    containerColor = PaperCard,
-                                    tonalElevation = 0.dp
-                                ) {
-                                    val itemColors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = Clay,
-                                        selectedTextColor = Clay,
-                                        indicatorColor = Color.Transparent,
-                                        unselectedIconColor = InkSoft,
-                                        unselectedTextColor = InkSoft
-                                    )
-                                    NavigationBarItem(
-                                        selected = tab == AppTab.MENU,
-                                        onClick = { tab = AppTab.MENU },
-                                        icon = { Icon(Icons.Default.Home, null) },
-                                        label = { Text("Menu", style = MaterialTheme.typography.labelSmall) },
-                                        colors = itemColors
-                                    )
-                                    NavigationBarItem(
-                                        selected = tab == AppTab.LOG,
-                                        onClick = { tab = AppTab.LOG },
-                                        icon = { Icon(Icons.Default.Add, null) },
-                                        label = { Text("Log", style = MaterialTheme.typography.labelSmall) },
-                                        colors = itemColors
-                                    )
-                                    NavigationBarItem(
-                                        selected = tab == AppTab.HISTORY,
-                                        onClick = { tab = AppTab.HISTORY },
-                                        icon = { Icon(Icons.Default.History, null) },
-                                        label = { Text("History", style = MaterialTheme.typography.labelSmall) },
-                                        colors = itemColors
-                                    )
-                                    NavigationBarItem(
-                                        selected = tab == AppTab.TEAM,
-                                        onClick = { tab = AppTab.TEAM },
-                                        icon = { Icon(Icons.Default.People, null) },
-                                        label = { Text("Team", style = MaterialTheme.typography.labelSmall) },
-                                        colors = itemColors
-                                    )
-                                    NavigationBarItem(
-                                        selected = tab == AppTab.SUMMARY,
-                                        onClick = { tab = AppTab.SUMMARY },
-                                        icon = { Icon(Icons.Default.BarChart, null) },
-                                        label = { Text("Summary", style = MaterialTheme.typography.labelSmall) },
-                                        colors = itemColors
-                                    )
+                                Column(modifier = Modifier.align(Alignment.BottomCenter)) {
+                                    HorizontalDivider(color = RuleLine, thickness = 1.dp)
+                                    NavigationBar(
+                                        containerColor = PaperCard,
+                                        tonalElevation = 0.dp
+                                    ) {
+                                        val itemColors = NavigationBarItemDefaults.colors(
+                                            selectedIconColor = Clay,
+                                            selectedTextColor = Clay,
+                                            indicatorColor = Color.Transparent,
+                                            unselectedIconColor = InkSoft,
+                                            unselectedTextColor = InkSoft
+                                        )
+                                        NavigationBarItem(
+                                            selected = tab == AppTab.MENU,
+                                            onClick = { tab = AppTab.MENU },
+                                            icon = { Icon(Icons.Default.Home, null) },
+                                            label = { Text("Menu", style = MaterialTheme.typography.labelSmall) },
+                                            colors = itemColors
+                                        )
+                                        NavigationBarItem(
+                                            selected = tab == AppTab.LOG,
+                                            onClick = { tab = AppTab.LOG },
+                                            icon = { Icon(Icons.Default.Add, null) },
+                                            label = { Text("Log", style = MaterialTheme.typography.labelSmall) },
+                                            colors = itemColors
+                                        )
+                                        NavigationBarItem(
+                                            selected = tab == AppTab.HISTORY,
+                                            onClick = { tab = AppTab.HISTORY },
+                                            icon = { Icon(Icons.Default.History, null) },
+                                            label = { Text("History", style = MaterialTheme.typography.labelSmall) },
+                                            colors = itemColors
+                                        )
+                                        NavigationBarItem(
+                                            selected = tab == AppTab.TEAM,
+                                            onClick = { tab = AppTab.TEAM },
+                                            icon = { Icon(Icons.Default.People, null) },
+                                            label = { Text("Team", style = MaterialTheme.typography.labelSmall) },
+                                            colors = itemColors
+                                        )
+                                        NavigationBarItem(
+                                            selected = tab == AppTab.SUMMARY,
+                                            onClick = { tab = AppTab.SUMMARY },
+                                            icon = { Icon(Icons.Default.BarChart, null) },
+                                            label = { Text("Summary", style = MaterialTheme.typography.labelSmall) },
+                                            colors = itemColors
+                                        )
+                                    }
                                 }
                             }
                         }
