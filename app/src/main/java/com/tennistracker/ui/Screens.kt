@@ -1456,14 +1456,37 @@ private fun TeammatesList(
     }
 }
 
+/** Liefert die einzelnen Gegnernamen eines Matches (bei Doppeln beide, ohne Duplikate). */
+private fun opponentNames(m: MatchRecord): List<String> {
+    return if (m.matchType == MatchType.DOUBLES) {
+        listOfNotNull(
+            m.opponent.trim().takeIf { it.isNotBlank() },
+            m.opponent2.trim().takeIf { it.isNotBlank() }
+        ).distinct()
+    } else {
+        listOf(m.opponent.trim().ifBlank { "Opponent" })
+    }
+}
+
 @Composable
 private fun RivalsList(
     matches: List<MatchRecord>,
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val grouped = matches.groupBy { it.opponentsLine }.toList()
-        .sortedWith(compareByDescending<Pair<String, List<MatchRecord>>> { it.second.size }.thenBy { it.first })
+    val grouped = remember(matches) {
+        val map = mutableMapOf<String, MutableList<MatchRecord>>()
+        matches.forEach { m ->
+            opponentNames(m).forEach { name ->
+                map.getOrPut(name) { mutableListOf() }.add(m)
+            }
+        }
+        map.toList()
+            .sortedWith(
+                compareByDescending<Pair<String, List<MatchRecord>>> { it.second.size }
+                    .thenBy { it.first }
+            )
+    }
 
     if (grouped.isEmpty()) {
         Box(
@@ -1490,7 +1513,7 @@ private fun RivalsList(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("vs $name", style = MaterialTheme.typography.titleLarge, color = Ink)
+                        Text(name, style = MaterialTheme.typography.titleLarge, color = Ink)
                         Text(
                             "${list.size} matches · ${wins}W ${losses}L",
                             style = MaterialTheme.typography.bodySmall,
@@ -1613,7 +1636,7 @@ fun RivalDetailScreen(
     onSelectMatch: (MatchRecord) -> Unit
 ) {
     val rivalMatches = remember(allMatches, rivalName) {
-        allMatches.filter { it.opponentsLine == rivalName }
+        allMatches.filter { m -> opponentNames(m).any { it == rivalName } }
     }
     val rivalAvg = remember(rivalMatches) { averageRatings(rivalMatches) }
     val allAvg = remember(allMatches) { averageRatings(allMatches) }
@@ -1637,13 +1660,13 @@ fun RivalDetailScreen(
             }
             Column {
                 Text("HEAD-TO-HEAD", style = MaterialTheme.typography.labelMedium, color = Clay)
-                Text("vs $rivalName", style = MaterialTheme.typography.headlineMedium, color = Ink)
+                Text(rivalName, style = MaterialTheme.typography.headlineMedium, color = Ink)
             }
         }
 
         if (rivalMatches.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("No matches found vs $rivalName.", color = InkSoft)
+                Text("No matches found against $rivalName.", color = InkSoft)
             }
             return@Column
         }
