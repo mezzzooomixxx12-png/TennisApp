@@ -1,10 +1,19 @@
 package com.tennistracker.data
 
+import java.util.Calendar
+import java.util.Locale
 import java.util.UUID
 
 enum class MatchType(val label: String) {
     SINGLES("Singles"),
     DOUBLES("Doubles")
+}
+
+enum class CourtSurface(val label: String) {
+    CLAY("Sand"),
+    HARD("Hard"),
+    GRASS("Grass"),
+    CARPET("Teppich")
 }
 
 enum class Skill(val label: String, val short: String) {
@@ -17,10 +26,25 @@ enum class Skill(val label: String, val short: String) {
     TACTIC("Tactic", "TACTIC")
 }
 
+/** ISO-Wochen-Key, z. B. "2026-W52" */
+fun weekKeyFor(millis: Long): String {
+    val cal = Calendar.getInstance().apply {
+        firstDayOfWeek = Calendar.MONDAY
+        minimalDaysInFirstWeek = 4
+        timeInMillis = millis
+    }
+    val year = cal.getWeekYear()
+    val week = cal.get(Calendar.WEEK_OF_YEAR)
+    return String.format(Locale.US, "%d-W%02d", year, week)
+}
+
+fun currentWeekKey(): String = weekKeyFor(System.currentTimeMillis())
+
 data class MatchRecord(
     val id: String = UUID.randomUUID().toString(),
     val timestamp: Long = System.currentTimeMillis(),
     val matchType: MatchType = MatchType.SINGLES,
+    val surface: CourtSurface = CourtSurface.HARD,
     val opponent: String,
     val partner: String = "",
     val opponent2: String = "",
@@ -47,7 +71,6 @@ data class MatchRecord(
             return sb.toString()
         }
 
-    /** Zeigt bei Doppeln beide Gegner: "Opp1 & Opp2" */
     val opponentsLine: String
         get() = if (matchType == MatchType.DOUBLES) {
             val o1 = opponent.trim()
