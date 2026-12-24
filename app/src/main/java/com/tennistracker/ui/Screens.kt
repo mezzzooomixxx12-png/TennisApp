@@ -5,6 +5,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,12 +17,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -31,7 +39,9 @@ import com.tennistracker.data.MatchRecord
 import com.tennistracker.data.MatchType
 import com.tennistracker.data.Skill
 import com.tennistracker.data.currentWeekKey
+import com.tennistracker.data.weekKeyFor
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -163,6 +173,31 @@ private fun averageRatings(list: List<MatchRecord>): Map<Skill, Double> =
         if (list.isEmpty()) 0.0 else list.map { it.ratings[skill] ?: 6 }.average()
     }
 
+private fun winStreak(matches: List<MatchRecord>): Int {
+    var streak = 0
+    for (m in matches.reversed()) {
+        if (m.wonMatch) streak++ else break
+    }
+    return streak
+}
+
+private fun hoursStreak(weeklyHours: Map<String, Float>): Int {
+    var streak = 0
+    val cal = Calendar.getInstance().apply {
+        firstDayOfWeek = Calendar.MONDAY
+        minimalDaysInFirstWeek = 4
+    }
+    while (true) {
+        val key = weekKeyFor(cal.timeInMillis)
+        val hours = weeklyHours[key] ?: 0f
+        if (hours > 0f) {
+            streak++
+            cal.add(Calendar.WEEK_OF_YEAR, -1)
+        } else break
+    }
+    return streak
+}
+
 // ============================================================
 // MENU / HOME
 // ============================================================
@@ -188,6 +223,9 @@ fun MenuScreen(
     val loggedWeeks = weeklyHours.values.filter { it > 0f }
     val avgHours = if (loggedWeeks.isEmpty()) 0f else loggedWeeks.average().toFloat()
 
+    val curWinStreak = remember(matches) { winStreak(matches) }
+    val curHoursStreak = remember(weeklyHours) { hoursStreak(weeklyHours) }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -205,12 +243,57 @@ fun MenuScreen(
             HorizontalDivider(color = RuleLine, thickness = 1.dp)
         }
 
+        // Streaks
+        if (curWinStreak > 0 || curHoursStreak > 0) {
+            VintageCard(title = "Streaks") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (curWinStreak > 0) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                "$curWinStreak",
+                                style = MaterialTheme.typography.headlineLarge,
+                                color = Forest
+                            )
+                            Text(
+                                if (curWinStreak == 1) "win in a row" else "wins in a row",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = InkSoft
+                            )
+                        }
+                    }
+                    if (curHoursStreak > 0) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                "$curHoursStreak",
+                                style = MaterialTheme.typography.headlineLarge,
+                                color = Clay
+                            )
+                            Text(
+                                if (curHoursStreak == 1) "week on court" else "weeks on court",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = InkSoft
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         VintageCard(title = "Court of Play") {
             CourtLoopAnimation(
                 surface = surfaceForCourt,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(360.dp)
+                    .height(340.dp)
             )
             Text(
                 "Singles rally · ${surfaceForCourt.label}",
@@ -307,7 +390,7 @@ fun MenuScreen(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            VintageButton("Teammates", Modifier.weight(1f), onGoTeam, secondary = true)
+            VintageButton("Players", Modifier.weight(1f), onGoTeam, secondary = true)
             VintageButton("Summary", Modifier.weight(1f), onGoSummary, secondary = true)
         }
 
@@ -316,28 +399,39 @@ fun MenuScreen(
 }
 
 // ============================================================
-// LOG MATCH
+// LOG MATCH (create + edit)
 // ============================================================
 
 @Composable
-fun LogMatchScreen(onSave: (MatchRecord) -> Unit) {
-    var matchType by remember { mutableStateOf(MatchType.SINGLES) }
-    var surface by remember { mutableStateOf(CourtSurface.CLAY) }
-    var opponent by remember { mutableStateOf("") }
-    var partner by remember { mutableStateOf("") }
-    var opponent2 by remember { mutableStateOf("") }
+fun LogMatchScreen(
+    initialRecord: MatchRecord? = null,
+    onSave: (MatchRecord) -> Unit,
+    onCancel: () -> Unit
+) {
+    val isEdit = initialRecord != null
 
-    var set1You by remember { mutableStateOf(6) }
-    var set1Opp by remember { mutableStateOf(4) }
-    var set2You by remember { mutableStateOf(3) }
-    var set2Opp by remember { mutableStateOf(6) }
-    var mtbYou by remember { mutableStateOf(10) }
-    var mtbOpp by remember { mutableStateOf(8) }
-    var note by remember { mutableStateOf("") }
+    var matchType by remember { mutableStateOf(initialRecord?.matchType ?: MatchType.SINGLES) }
+    var surface by remember { mutableStateOf(initialRecord?.surface ?: CourtSurface.CLAY) }
+    var opponent by remember { mutableStateOf(initialRecord?.opponent ?: "") }
+    var partner by remember { mutableStateOf(initialRecord?.partner ?: "") }
+    var opponent2 by remember { mutableStateOf(initialRecord?.opponent2 ?: "") }
+
+    var set1You by remember { mutableStateOf(initialRecord?.set1You ?: 6) }
+    var set1Opp by remember { mutableStateOf(initialRecord?.set1Opp ?: 4) }
+    var set2You by remember { mutableStateOf(initialRecord?.set2You ?: 3) }
+    var set2Opp by remember { mutableStateOf(initialRecord?.set2Opp ?: 6) }
+    var mtbYou by remember { mutableStateOf(initialRecord?.mtbYou ?: 10) }
+    var mtbOpp by remember { mutableStateOf(initialRecord?.mtbOpp ?: 8) }
+    var note by remember { mutableStateOf(initialRecord?.note ?: "") }
+    var energy by remember { mutableStateOf(initialRecord?.energy ?: 6) }
+    var focus by remember { mutableStateOf(initialRecord?.focus ?: 6) }
+    var timestamp by remember { mutableStateOf(initialRecord?.timestamp ?: System.currentTimeMillis()) }
 
     val ratings = remember {
         mutableStateMapOf<Skill, Int>().apply {
-            Skill.entries.forEach { put(it, 6) }
+            Skill.entries.forEach { skill ->
+                put(skill, initialRecord?.ratings?.get(skill) ?: 6)
+            }
         }
     }
 
@@ -360,10 +454,23 @@ fun LogMatchScreen(onSave: (MatchRecord) -> Unit) {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Column {
-            Text("RECORD MATCH", style = MaterialTheme.typography.headlineLarge, color = Ink)
-            Spacer(Modifier.height(4.dp))
-            HorizontalDivider(color = RuleLine, thickness = 1.dp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onCancel) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Ink)
+            }
+            Column {
+                Text(
+                    if (isEdit) "EDIT MATCH" else "RECORD MATCH",
+                    style = MaterialTheme.typography.headlineLarge,
+                    color = Ink
+                )
+            }
+        }
+        HorizontalDivider(color = RuleLine, thickness = 1.dp)
+
+        // Date & time
+        VintageCard(title = "When") {
+            DateTimeField(timestamp = timestamp, onChange = { timestamp = it })
         }
 
         VintageCard(title = "Match Type") {
@@ -439,7 +546,7 @@ fun LogMatchScreen(onSave: (MatchRecord) -> Unit) {
             )
         }
 
-        VintageCard(title = "How Did It Feel? (1–10)") {
+        VintageCard(title = "Skills (1–10)") {
             Skill.entries.forEach { skill ->
                 val value = ratings[skill] ?: 6
                 Column {
@@ -455,15 +562,44 @@ fun LogMatchScreen(onSave: (MatchRecord) -> Unit) {
                         onValueChange = { ratings[skill] = it.roundToInt().coerceIn(1, 10) },
                         valueRange = 1f..10f,
                         steps = 8,
-                        colors = SliderDefaults.colors(
-                            thumbColor = Clay,
-                            activeTrackColor = Clay,
-                            inactiveTrackColor = ParchmentDeep,
-                            activeTickColor = PaperCard,
-                            inactiveTickColor = RuleLine
-                        )
+                        colors = vintageSliderColors()
                     )
                 }
+            }
+        }
+
+        VintageCard(title = "Body & Mind (1–10)") {
+            Column {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Energy", style = MaterialTheme.typography.bodyMedium, color = Ink, fontWeight = FontWeight.SemiBold)
+                    Text("$energy / 10", style = MaterialTheme.typography.bodyMedium, color = Forest, fontWeight = FontWeight.Bold)
+                }
+                Slider(
+                    value = energy.toFloat(),
+                    onValueChange = { energy = it.roundToInt().coerceIn(1, 10) },
+                    valueRange = 1f..10f,
+                    steps = 8,
+                    colors = vintageSliderColors()
+                )
+            }
+            Column {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Focus", style = MaterialTheme.typography.bodyMedium, color = Ink, fontWeight = FontWeight.SemiBold)
+                    Text("$focus / 10", style = MaterialTheme.typography.bodyMedium, color = Forest, fontWeight = FontWeight.Bold)
+                }
+                Slider(
+                    value = focus.toFloat(),
+                    onValueChange = { focus = it.roundToInt().coerceIn(1, 10) },
+                    valueRange = 1f..10f,
+                    steps = 8,
+                    colors = vintageSliderColors()
+                )
             }
         }
 
@@ -474,6 +610,8 @@ fun LogMatchScreen(onSave: (MatchRecord) -> Unit) {
         Button(
             onClick = {
                 val record = MatchRecord(
+                    id = initialRecord?.id ?: java.util.UUID.randomUUID().toString(),
+                    timestamp = timestamp,
                     matchType = matchType,
                     surface = surface,
                     opponent = opponent.ifBlank { if (matchType == MatchType.DOUBLES) "Opponent 1" else "Opponent" },
@@ -486,7 +624,9 @@ fun LogMatchScreen(onSave: (MatchRecord) -> Unit) {
                     mtbYou = if (splitSets) mtbYou else null,
                     mtbOpp = if (splitSets) mtbOpp else null,
                     ratings = ratings.toMap(),
-                    note = note.trim()
+                    note = note.trim(),
+                    energy = energy,
+                    focus = focus
                 )
                 onSave(record)
             },
@@ -495,10 +635,118 @@ fun LogMatchScreen(onSave: (MatchRecord) -> Unit) {
             shape = RoundedCornerShape(4.dp),
             colors = ButtonDefaults.buttonColors(containerColor = Clay, contentColor = PaperCard)
         ) {
-            Text("SUBMIT & VIEW SUMMARY", style = MaterialTheme.typography.labelLarge)
+            Text(
+                if (isEdit) "SAVE CHANGES" else "SUBMIT & VIEW SUMMARY",
+                style = MaterialTheme.typography.labelLarge
+            )
         }
 
         Spacer(Modifier.height(100.dp))
+    }
+}
+
+@Composable
+private fun vintageSliderColors() = SliderDefaults.colors(
+    thumbColor = Clay,
+    activeTrackColor = Clay,
+    inactiveTrackColor = ParchmentDeep,
+    activeTickColor = PaperCard,
+    inactiveTickColor = RuleLine
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DateTimeField(timestamp: Long, onChange: (Long) -> Unit) {
+    var showDate by remember { mutableStateOf(false) }
+    var showTime by remember { mutableStateOf(false) }
+
+    val dateFormatter = remember { SimpleDateFormat("EEE, dd MMM yyyy", Locale.getDefault()) }
+    val timeFormatter = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(4.dp))
+                .border(1.dp, RuleLine, RoundedCornerShape(4.dp))
+                .clickable { showDate = true }
+                .padding(12.dp)
+        ) {
+            Column {
+                Text("DATE", style = MaterialTheme.typography.labelSmall, color = InkSoft)
+                Text(dateFormatter.format(Date(timestamp)), style = MaterialTheme.typography.bodyMedium, color = Ink)
+            }
+        }
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(4.dp))
+                .border(1.dp, RuleLine, RoundedCornerShape(4.dp))
+                .clickable { showTime = true }
+                .padding(12.dp)
+        ) {
+            Column {
+                Text("TIME", style = MaterialTheme.typography.labelSmall, color = InkSoft)
+                Text(timeFormatter.format(Date(timestamp)), style = MaterialTheme.typography.bodyMedium, color = Ink)
+            }
+        }
+    }
+
+    if (showDate) {
+        val dateState = rememberDatePickerState(initialSelectedDateMillis = timestamp)
+        DatePickerDialog(
+            onDismissRequest = { showDate = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    dateState.selectedDateMillis?.let { newDate ->
+                        val newCal = Calendar.getInstance().apply {
+                            timeInMillis = timestamp
+                            val dateCal = Calendar.getInstance().apply { timeInMillis = newDate }
+                            set(Calendar.YEAR, dateCal.get(Calendar.YEAR))
+                            set(Calendar.MONTH, dateCal.get(Calendar.MONTH))
+                            set(Calendar.DAY_OF_MONTH, dateCal.get(Calendar.DAY_OF_MONTH))
+                        }
+                        onChange(newCal.timeInMillis)
+                    }
+                    showDate = false
+                }) { Text("OK") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDate = false }) { Text("Cancel") }
+            }
+        ) {
+            DatePicker(state = dateState)
+        }
+    }
+
+    if (showTime) {
+        val cal = Calendar.getInstance().apply { timeInMillis = timestamp }
+        val timeState = rememberTimePickerState(
+            initialHour = cal.get(Calendar.HOUR_OF_DAY),
+            initialMinute = cal.get(Calendar.MINUTE),
+            is24Hour = true
+        )
+        AlertDialog(
+            onDismissRequest = { showTime = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    val newCal = Calendar.getInstance().apply {
+                        timeInMillis = timestamp
+                        set(Calendar.HOUR_OF_DAY, timeState.hour)
+                        set(Calendar.MINUTE, timeState.minute)
+                        set(Calendar.SECOND, 0)
+                    }
+                    onChange(newCal.timeInMillis)
+                    showTime = false
+                }) { Text("OK") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showTime = false }) { Text("Cancel") }
+            },
+            text = { TimePicker(state = timeState) }
+        )
     }
 }
 
@@ -677,15 +925,20 @@ private fun HoursStepper(value: Float, onChange: (Float) -> Unit) {
 }
 
 // ============================================================
-// MATCH SUMMARY
+// MATCH SUMMARY (with edit/delete, surface perf, energy/focus)
 // ============================================================
 
 @Composable
 fun MatchSummaryScreen(
     match: MatchRecord,
     historyAvg: Map<Skill, Double>?,
+    allMatches: List<MatchRecord>,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
     onBack: () -> Unit
 ) {
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -699,7 +952,7 @@ fun MatchSummaryScreen(
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Ink)
             }
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     "PLAYSTYLE · ${match.matchType.label.uppercase()}",
                     style = MaterialTheme.typography.labelMedium,
@@ -710,6 +963,12 @@ fun MatchSummaryScreen(
                     style = MaterialTheme.typography.headlineMedium,
                     color = Clay
                 )
+            }
+            IconButton(onClick = onEdit) {
+                Icon(Icons.Default.Edit, "Edit", tint = Clay)
+            }
+            IconButton(onClick = { showDeleteConfirm = true }) {
+                Icon(Icons.Default.Delete, "Delete", tint = Clay)
             }
         }
 
@@ -759,6 +1018,17 @@ fun MatchSummaryScreen(
                         color = Ink
                     )
                 }
+            }
+        }
+
+        // Body & Mind
+        VintageCard(title = "Body & Mind") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                StatBox("Energy", "${match.energy} / 10", Modifier.weight(1f), Forest)
+                StatBox("Focus", "${match.focus} / 10", Modifier.weight(1f), Forest)
             }
         }
 
@@ -833,6 +1103,8 @@ fun MatchSummaryScreen(
             }
         }
 
+        SurfacePerformanceCard(allMatches = allMatches, highlight = match.surface)
+
         if (match.note.isNotBlank()) {
             VintageCard(title = "Feeling Note") {
                 Text(match.note, style = MaterialTheme.typography.bodyMedium, color = Ink)
@@ -841,10 +1113,78 @@ fun MatchSummaryScreen(
 
         Spacer(Modifier.height(60.dp))
     }
+
+    if (showDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            title = { Text("Delete match?") },
+            text = { Text("This match will be permanently removed.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showDeleteConfirm = false
+                    onDelete()
+                }) { Text("Delete", color = Clay) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) { Text("Cancel") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun SurfacePerformanceCard(allMatches: List<MatchRecord>, highlight: CourtSurface?) {
+    val grouped = remember(allMatches) { allMatches.groupBy { it.surface } }
+    if (grouped.isEmpty()) return
+    VintageCard(title = "Surface Performance") {
+        CourtSurface.entries.forEach { surface ->
+            val list = grouped[surface] ?: return@forEach
+            if (list.isEmpty()) return@forEach
+            val wins = list.count { it.wonMatch }
+            val winPct = wins * 100 / list.size
+            val avgFeel = list.map { it.overallRating }.average()
+            val isHighlight = surface == highlight
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(
+                        Modifier
+                            .size(12.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(surfaceColor(surface))
+                    )
+                    Text(
+                        surface.label,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (isHighlight) Clay else Ink,
+                        fontWeight = if (isHighlight) FontWeight.Bold else FontWeight.Normal
+                    )
+                    if (isHighlight) Text("•", color = Clay, fontWeight = FontWeight.Bold)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("${list.size}m", style = MaterialTheme.typography.labelSmall, color = InkSoft)
+                    Text(
+                        "$winPct%",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (winPct >= 50) Forest else Clay,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        String.format(Locale.US, "%.1f", avgFeel),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = InkSoft
+                    )
+                }
+            }
+        }
+    }
 }
 
 // ============================================================
-// HISTORY
+// HISTORY (with opponent search)
 // ============================================================
 
 @Composable
@@ -853,9 +1193,17 @@ fun HistoryScreen(
     onSelectMatch: (MatchRecord) -> Unit
 ) {
     var filter by remember { mutableStateOf<MatchType?>(null) }
+    var query by remember { mutableStateOf("") }
 
-    val filtered = remember(matches, filter) {
-        if (filter == null) matches else matches.filter { it.matchType == filter }
+    val filtered = remember(matches, filter, query) {
+        val q = query.trim().lowercase()
+        matches.filter { m ->
+            val matchesFilter = filter == null || m.matchType == filter
+            val matchesQuery = q.isEmpty() ||
+                m.opponentsLine.lowercase().contains(q) ||
+                m.partner.lowercase().contains(q)
+            matchesFilter && matchesQuery
+        }
     }
 
     Column(
@@ -881,6 +1229,24 @@ fun HistoryScreen(
                 )
             }
         }
+        Spacer(Modifier.height(8.dp))
+
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            placeholder = { Text("Search opponent or partner…", color = InkSoft) },
+            leadingIcon = { Icon(Icons.Default.Search, null, tint = InkSoft) },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            shape = RoundedCornerShape(4.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = Clay,
+                unfocusedBorderColor = RuleLine,
+                cursorColor = Clay,
+                focusedTextColor = Ink,
+                unfocusedTextColor = Ink
+            )
+        )
         Spacer(Modifier.height(12.dp))
 
         if (filtered.isEmpty()) {
@@ -889,8 +1255,11 @@ fun HistoryScreen(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    if (matches.isEmpty()) "No matches yet.\nLog your first match in the 'Log' tab."
-                    else "No ${filter?.label ?: ""} matches yet.",
+                    when {
+                        matches.isEmpty() -> "No matches yet.\nLog your first match in the 'Log' tab."
+                        query.isNotBlank() -> "No matches for \"$query\"."
+                        else -> "No ${filter?.label ?: ""} matches yet."
+                    },
                     color = InkSoft,
                     textAlign = TextAlign.Center
                 )
@@ -966,17 +1335,16 @@ fun HistoryScreen(
 }
 
 // ============================================================
-// TEAMMATES
+// PLAYERS — Teammates | Rivals toggle
 // ============================================================
 
 @Composable
-fun TeammatesScreen(
+fun PlayersScreen(
     matches: List<MatchRecord>,
-    onSelect: (String) -> Unit
+    onSelectTeammate: (String) -> Unit,
+    onSelectRival: (String) -> Unit
 ) {
-    val doubles = matches.filter { it.matchType == MatchType.DOUBLES && it.partner.isNotBlank() }
-    val grouped = doubles.groupBy { it.partner.trim() }.toList()
-        .sortedWith(compareByDescending<Pair<String, List<MatchRecord>>> { it.second.size }.thenBy { it.first })
+    var mode by remember { mutableStateOf(0) } // 0 = teammates, 1 = rivals
 
     Column(
         modifier = Modifier
@@ -986,60 +1354,139 @@ fun TeammatesScreen(
             .padding(horizontal = 16.dp)
     ) {
         Spacer(Modifier.height(12.dp))
-        Text("TEAMMATES", style = MaterialTheme.typography.headlineLarge, color = Ink)
-        Text("Doubles partners & record together", style = MaterialTheme.typography.labelSmall, color = InkSoft)
+        Text("PLAYERS", style = MaterialTheme.typography.headlineLarge, color = Ink)
+        Text(
+            if (mode == 0) "Doubles partners & record together" else "Head-to-head against rivals",
+            style = MaterialTheme.typography.labelSmall,
+            color = InkSoft
+        )
         Spacer(Modifier.height(8.dp))
         HorizontalDivider(color = RuleLine, thickness = 1.dp)
         Spacer(Modifier.height(12.dp))
 
-        if (grouped.isEmpty()) {
-            Box(
-                modifier = Modifier.fillMaxWidth().weight(1f),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    "No doubles matches yet.\nLog a Doubles match to see teammates here.",
-                    color = InkSoft,
-                    textAlign = TextAlign.Center
-                )
-            }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            VintageChip(
+                label = "Teammates",
+                selected = mode == 0,
+                onClick = { mode = 0 },
+                modifier = Modifier.weight(1f)
+            )
+            VintageChip(
+                label = "Rivals",
+                selected = mode == 1,
+                onClick = { mode = 1 },
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+
+        if (mode == 0) {
+            TeammatesList(matches, onSelectTeammate)
         } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxWidth().weight(1f),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                items(grouped) { (name, list) ->
-                    val wins = list.count { it.wonMatch }
-                    val losses = list.size - wins
-                    val winPct = if (list.isEmpty()) 0 else wins * 100 / list.size
-                    VintageCard(onClick = { onSelect(name) }) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(name, style = MaterialTheme.typography.titleLarge, color = Ink)
-                                Text(
-                                    "${list.size} matches · ${wins}W ${losses}L",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = InkSoft
-                                )
-                            }
-                            Column(horizontalAlignment = Alignment.End) {
-                                Text(
-                                    "$winPct%",
-                                    style = MaterialTheme.typography.headlineSmall,
-                                    color = if (wins >= losses) Forest else Clay
-                                )
-                                Text("win rate", style = MaterialTheme.typography.labelSmall, color = InkSoft)
-                            }
-                        }
+            RivalsList(matches, onSelectRival)
+        }
+    }
+}
+
+@Composable
+private fun TeammatesList(matches: List<MatchRecord>, onSelect: (String) -> Unit) {
+    val doubles = matches.filter { it.matchType == MatchType.DOUBLES && it.partner.isNotBlank() }
+    val grouped = doubles.groupBy { it.partner.trim() }.toList()
+        .sortedWith(compareByDescending<Pair<String, List<MatchRecord>>> { it.second.size }.thenBy { it.first })
+
+    if (grouped.isEmpty()) {
+        Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+            Text("No doubles matches yet.", color = InkSoft, textAlign = TextAlign.Center)
+        }
+        return
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxWidth().weight(1f),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        items(grouped) { (name, list) ->
+            val wins = list.count { it.wonMatch }
+            val losses = list.size - wins
+            val winPct = if (list.isEmpty()) 0 else wins * 100 / list.size
+            VintageCard(onClick = { onSelect(name) }) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(name, style = MaterialTheme.typography.titleLarge, color = Ink)
+                        Text(
+                            "${list.size} matches · ${wins}W ${losses}L",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = InkSoft
+                        )
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            "$winPct%",
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = if (wins >= losses) Forest else Clay
+                        )
+                        Text("win rate", style = MaterialTheme.typography.labelSmall, color = InkSoft)
                     }
                 }
-                item { Spacer(Modifier.height(90.dp)) }
             }
         }
+        item { Spacer(Modifier.height(90.dp)) }
+    }
+}
+
+@Composable
+private fun RivalsList(matches: List<MatchRecord>, onSelect: (String) -> Unit) {
+    val grouped = matches.groupBy { it.opponentsLine }.toList()
+        .sortedWith(compareByDescending<Pair<String, List<MatchRecord>>> { it.second.size }.thenBy { it.first })
+
+    if (grouped.isEmpty()) {
+        Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+            Text("No matches yet.", color = InkSoft, textAlign = TextAlign.Center)
+        }
+        return
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxWidth().weight(1f),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        items(grouped) { (name, list) ->
+            val wins = list.count { it.wonMatch }
+            val losses = list.size - wins
+            val winPct = if (list.isEmpty()) 0 else wins * 100 / list.size
+            VintageCard(onClick = { onSelect(name) }) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("vs $name", style = MaterialTheme.typography.titleLarge, color = Ink)
+                        Text(
+                            "${list.size} matches · ${wins}W ${losses}L",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = InkSoft
+                        )
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            "$winPct%",
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = if (wins >= losses) Forest else Clay
+                        )
+                        Text("win rate", style = MaterialTheme.typography.labelSmall, color = InkSoft)
+                    }
+                }
+            }
+        }
+        item { Spacer(Modifier.height(90.dp)) }
     }
 }
 
@@ -1081,10 +1528,7 @@ fun TeammateDetailScreen(
         }
 
         if (teamMatches.isEmpty()) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text("No matches found with $teammate.", color = InkSoft)
             }
             return@Column
@@ -1126,54 +1570,11 @@ fun TeammateDetailScreen(
                 }
             }
 
-            item {
-                Text("MATCHES TOGETHER", style = MaterialTheme.typography.labelMedium, color = Clay)
-            }
+            item { Text("MATCHES TOGETHER", style = MaterialTheme.typography.labelMedium, color = Clay) }
 
             items(teamMatches.reversed()) { m ->
                 VintageCard(onClick = { onSelectMatch(m) }) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("vs ${m.opponentsLine}", style = MaterialTheme.typography.titleMedium, color = Ink)
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(10.dp)
-                                        .clip(RoundedCornerShape(2.dp))
-                                        .background(surfaceColor(m.surface))
-                                )
-                                Text(
-                                    "${m.surface.label} · ${m.scoreSummary}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = InkSoft
-                                )
-                            }
-                            Text(
-                                SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date(m.timestamp)),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = InkSoft
-                            )
-                        }
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text(
-                                if (m.wonMatch) "WIN" else "LOSS",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = if (m.wonMatch) Forest else Clay
-                            )
-                            Text(
-                                String.format(Locale.US, "%.1f/10", m.overallRating),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = InkSoft
-                            )
-                        }
-                    }
+                    MatchRowContent(m)
                 }
             }
 
@@ -1182,8 +1583,149 @@ fun TeammateDetailScreen(
     }
 }
 
+@Composable
+fun RivalDetailScreen(
+    rivalName: String,
+    allMatches: List<MatchRecord>,
+    onBack: () -> Unit,
+    onSelectMatch: (MatchRecord) -> Unit
+) {
+    val rivalMatches = remember(allMatches, rivalName) {
+        allMatches.filter { it.opponentsLine == rivalName }
+    }
+    val rivalAvg = remember(rivalMatches) { averageRatings(rivalMatches) }
+    val allAvg = remember(allMatches) { averageRatings(allMatches) }
+
+    val wins = rivalMatches.count { it.wonMatch }
+    val losses = rivalMatches.size - wins
+    val winPct = if (rivalMatches.isEmpty()) 0 else wins * 100 / rivalMatches.size
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Parchment)
+            .statusBarsPadding()
+    ) {
+        Row(
+            modifier = Modifier.padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Ink)
+            }
+            Column {
+                Text("HEAD-TO-HEAD", style = MaterialTheme.typography.labelMedium, color = Clay)
+                Text("vs $rivalName", style = MaterialTheme.typography.headlineMedium, color = Ink)
+            }
+        }
+
+        if (rivalMatches.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("No matches found vs $rivalName.", color = InkSoft)
+            }
+            return@Column
+        }
+
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    StatBox("Matches", "${rivalMatches.size}", Modifier.weight(1f))
+                    StatBox("Wins", "$wins", Modifier.weight(1f), Forest)
+                    StatBox("Win %", "$winPct%", Modifier.weight(1f), if (wins >= losses) Forest else Clay)
+                }
+            }
+
+            item {
+                VintageCard(title = "Performance Radar") {
+                    PlaystyleRadarChart(
+                        labels = Skill.entries.map { it.short },
+                        primaryValues = Skill.entries.map { (rivalAvg[it] ?: 0.0).toFloat() },
+                        primaryLabelValues = Skill.entries.map { String.format(Locale.US, "%.1f", rivalAvg[it] ?: 0.0) },
+                        secondaryValues = Skill.entries.map { (allAvg[it] ?: 0.0).toFloat() },
+                        modifier = Modifier.fillMaxWidth().height(320.dp)
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        LegendSwatch("vs $rivalName", Clay)
+                        Spacer(Modifier.width(16.dp))
+                        LegendSwatch("All-Time Avg", Forest)
+                    }
+                }
+            }
+
+            item { Text("MATCHES AGAINST", style = MaterialTheme.typography.labelMedium, color = Clay) }
+
+            items(rivalMatches.reversed()) { m ->
+                VintageCard(onClick = { onSelectMatch(m) }) {
+                    MatchRowContent(m)
+                }
+            }
+
+            item { Spacer(Modifier.height(90.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun MatchRowContent(m: MatchRecord) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text("vs ${m.opponentsLine}", style = MaterialTheme.typography.titleMedium, color = Ink)
+            if (m.matchType == MatchType.DOUBLES && m.partner.isNotBlank()) {
+                Text("with ${m.partner}", style = MaterialTheme.typography.labelSmall, color = Forest)
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(surfaceColor(m.surface))
+                )
+                Text(
+                    "${m.surface.label} · ${m.scoreSummary}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = InkSoft
+                )
+            }
+            Text(
+                SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date(m.timestamp)),
+                style = MaterialTheme.typography.labelSmall,
+                color = InkSoft
+            )
+        }
+        Column(horizontalAlignment = Alignment.End) {
+            Text(
+                if (m.wonMatch) "WIN" else "LOSS",
+                style = MaterialTheme.typography.titleMedium,
+                color = if (m.wonMatch) Forest else Clay
+            )
+            Text(
+                String.format(Locale.US, "%.1f/10", m.overallRating),
+                style = MaterialTheme.typography.bodySmall,
+                color = InkSoft
+            )
+        }
+    }
+}
+
 // ============================================================
-// ALL-TIME SUMMARY
+// ALL-TIME SUMMARY (surface perf, form trend, heatmap, hours)
 // ============================================================
 
 @Composable
@@ -1228,7 +1770,7 @@ fun AllTimeSummaryScreen(
             }
         }
 
-        // Weekly hours graph (always visible, independent of match filter)
+        // Weekly hours
         VintageCard(title = "Weekly Court Hours") {
             val sorted = weeklyHours.toList()
                 .filter { it.second >= 0f }
@@ -1262,6 +1804,47 @@ fun AllTimeSummaryScreen(
                 )
                 Text(
                     String.format(Locale.US, "This week: %.1f h", thisWeek),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = InkSoft
+                )
+            }
+        }
+
+        // Activity heatmap
+        VintageCard(title = "Activity — Last 12 Weeks") {
+            ActivityHeatmap(
+                matches = filtered,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(110.dp)
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Less", style = MaterialTheme.typography.labelSmall, color = InkSoft)
+                Spacer(Modifier.width(6.dp))
+                HeatLegendCell(ParchmentDeep)
+                HeatLegendCell(Clay.copy(alpha = 0.4f))
+                HeatLegendCell(Clay.copy(alpha = 0.7f))
+                HeatLegendCell(Clay)
+                Spacer(Modifier.width(6.dp))
+                Text("More", style = MaterialTheme.typography.labelSmall, color = InkSoft)
+            }
+        }
+
+        // Form trend
+        if (filtered.isNotEmpty()) {
+            VintageCard(title = "Form Trend — Last 10 Matches") {
+                FormTrendChart(
+                    matches = filtered,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(160.dp)
+                )
+                Text(
+                    "Overall feel per match (1–10)",
                     style = MaterialTheme.typography.labelSmall,
                     color = InkSoft
                 )
@@ -1308,6 +1891,8 @@ fun AllTimeSummaryScreen(
                     LegendSwatch("Last 5 Matches", Forest)
                 }
             }
+
+            SurfacePerformanceCard(allMatches = filtered, highlight = null)
 
             VintageCard(title = "Match Record") {
                 Row(
@@ -1367,6 +1952,17 @@ fun AllTimeSummaryScreen(
 }
 
 @Composable
+private fun HeatLegendCell(color: Color) {
+    Box(
+        modifier = Modifier
+            .padding(horizontal = 1.dp)
+            .size(10.dp)
+            .clip(RoundedCornerShape(2.dp))
+            .background(color)
+    )
+}
+
+@Composable
 private fun WeeklyHoursBarChart(
     entries: List<Pair<String, Float>>,
     modifier: Modifier = Modifier
@@ -1404,6 +2000,143 @@ private fun WeeklyHoursBarChart(
                     "W${key.substringAfter("-W")}",
                     style = MaterialTheme.typography.labelSmall,
                     color = InkSoft
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FormTrendChart(matches: List<MatchRecord>, modifier: Modifier = Modifier) {
+    val recent = remember(matches) { matches.takeLast(10) }
+    if (recent.isEmpty()) {
+        Box(modifier, contentAlignment = Alignment.Center) {
+            Text("Not enough matches.", color = InkSoft)
+        }
+        return
+    }
+    Canvas(modifier = modifier) {
+        val padH = 12.dp.toPx()
+        val padV = 16.dp.toPx()
+        val w = size.width - padH * 2
+        val h = size.height - padV * 2
+        val n = recent.size
+
+        // Horizontal grid lines at 2,4,6,8,10
+        for (i in 1..5) {
+            val y = padV + h - (h * i / 5f)
+            drawLine(
+                color = RuleLine.copy(alpha = 0.35f),
+                start = Offset(padH, y),
+                end = Offset(size.width - padH, y),
+                strokeWidth = 1.dp.toPx()
+            )
+        }
+
+        val stepX = if (n > 1) w / (n - 1) else 0f
+        val points = recent.mapIndexed { i, m ->
+            val x = padH + stepX * i
+            val rating = m.overallRating.toFloat().coerceIn(0f, 10f)
+            val y = padV + h - (h * rating / 10f)
+            Offset(x, y)
+        }
+
+        // Connecting lines
+        for (i in 0 until points.size - 1) {
+            drawLine(
+                color = Clay,
+                start = points[i],
+                end = points[i + 1],
+                strokeWidth = 2.5.dp.toPx(),
+                cap = StrokeCap.Round
+            )
+        }
+
+        // Dots colored by win/loss
+        points.forEachIndexed { i, p ->
+            val won = recent[i].wonMatch
+            drawCircle(
+                color = if (won) Forest else Clay,
+                radius = 5.dp.toPx(),
+                center = p
+            )
+            drawCircle(
+                color = PaperCard,
+                radius = 2.dp.toPx(),
+                center = p
+            )
+        }
+    }
+}
+
+@Composable
+private fun ActivityHeatmap(matches: List<MatchRecord>, modifier: Modifier = Modifier) {
+    val dayCounts = remember(matches) {
+        val map = mutableMapOf<String, Int>()
+        matches.forEach { m ->
+            val cal = Calendar.getInstance().apply { timeInMillis = m.timestamp }
+            val key = String.format(
+                Locale.US, "%d-%02d-%02d",
+                cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1, cal.get(Calendar.DAY_OF_MONTH)
+            )
+            map[key] = (map[key] ?: 0) + 1
+        }
+        map
+    }
+
+    val weeks = 12
+    val startMonday = remember {
+        Calendar.getInstance().apply {
+            firstDayOfWeek = Calendar.MONDAY
+            minimalDaysInFirstWeek = 4
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+            val dow = get(Calendar.DAY_OF_WEEK)
+            val daysSinceMonday = if (dow == Calendar.SUNDAY) 6 else dow - Calendar.MONDAY
+            add(Calendar.DAY_OF_MONTH, -daysSinceMonday)
+            add(Calendar.WEEK_OF_YEAR, -(weeks - 1))
+        }
+    }
+
+    Canvas(modifier = modifier) {
+        val cellSize = minOf(size.width / weeks, size.height / 7f)
+        if (cellSize <= 0f) return@Canvas
+        val gap = cellSize * 0.14f
+        val inner = cellSize - gap
+        val gridW = cellSize * weeks
+        val gridH = cellSize * 7
+        val offsetX = (size.width - gridW) / 2f
+        val offsetY = (size.height - gridH) / 2f
+
+        for (week in 0 until weeks) {
+            for (day in 0 until 7) {
+                val cal = Calendar.getInstance().apply {
+                    timeInMillis = startMonday.timeInMillis
+                    add(Calendar.DAY_OF_MONTH, week * 7 + day)
+                }
+                val key = String.format(
+                    Locale.US, "%d-%02d-%02d",
+                    cal.get(Calendar.YEAR),
+                    cal.get(Calendar.MONTH) + 1,
+                    cal.get(Calendar.DAY_OF_MONTH)
+                )
+                val count = dayCounts[key] ?: 0
+                val color = when {
+                    count == 0 -> ParchmentDeep
+                    count == 1 -> Clay.copy(alpha = 0.4f)
+                    count == 2 -> Clay.copy(alpha = 0.7f)
+                    else -> Clay
+                }
+                drawRoundRect(
+                    color = color,
+                    topLeft = Offset(
+                        offsetX + week * cellSize + gap / 2f,
+                        offsetY + day * cellSize + gap / 2f
+                    ),
+                    size = Size(inner, inner),
+                    cornerRadius = CornerRadius(inner * 0.22f)
                 )
             }
         }
