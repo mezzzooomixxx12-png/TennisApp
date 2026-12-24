@@ -26,7 +26,6 @@ enum class Skill(val label: String, val short: String) {
     TACTIC("Tactic", "TACTIC")
 }
 
-/** ISO-Wochen-Key, z. B. "2026-W52" */
 fun weekKeyFor(millis: Long): String {
     val cal = Calendar.getInstance().apply {
         firstDayOfWeek = Calendar.MONDAY
@@ -55,7 +54,9 @@ data class MatchRecord(
     val mtbYou: Int?,
     val mtbOpp: Int?,
     val ratings: Map<Skill, Int>,
-    val note: String = ""
+    val note: String = "",
+    val energy: Int = 6,
+    val focus: Int = 6
 ) {
     val setsWonYou: Int get() = listOf(set1You > set1Opp, set2You > set2Opp).count { it }
     val setsWonOpp: Int get() = listOf(set1Opp > set1You, set2Opp > set2You).count { it }
