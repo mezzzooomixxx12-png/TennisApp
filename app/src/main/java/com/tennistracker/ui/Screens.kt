@@ -1384,28 +1384,43 @@ fun PlayersScreen(
         Spacer(Modifier.height(12.dp))
 
         if (mode == 0) {
-            TeammatesList(matches, onSelectTeammate)
+            TeammatesList(
+                matches = matches,
+                onSelect = onSelectTeammate,
+                modifier = Modifier.weight(1f)
+            )
         } else {
-            RivalsList(matches, onSelectRival)
+            RivalsList(
+                matches = matches,
+                onSelect = onSelectRival,
+                modifier = Modifier.weight(1f)
+            )
         }
     }
 }
 
 @Composable
-private fun TeammatesList(matches: List<MatchRecord>, onSelect: (String) -> Unit) {
+private fun TeammatesList(
+    matches: List<MatchRecord>,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
     val doubles = matches.filter { it.matchType == MatchType.DOUBLES && it.partner.isNotBlank() }
     val grouped = doubles.groupBy { it.partner.trim() }.toList()
         .sortedWith(compareByDescending<Pair<String, List<MatchRecord>>> { it.second.size }.thenBy { it.first })
 
     if (grouped.isEmpty()) {
-        Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+        Box(
+            modifier = modifier.fillMaxWidth(),
+            contentAlignment = Alignment.Center
+        ) {
             Text("No doubles matches yet.", color = InkSoft, textAlign = TextAlign.Center)
         }
         return
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxWidth().weight(1f),
+        modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         items(grouped) { (name, list) ->
@@ -1442,19 +1457,26 @@ private fun TeammatesList(matches: List<MatchRecord>, onSelect: (String) -> Unit
 }
 
 @Composable
-private fun RivalsList(matches: List<MatchRecord>, onSelect: (String) -> Unit) {
+private fun RivalsList(
+    matches: List<MatchRecord>,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
     val grouped = matches.groupBy { it.opponentsLine }.toList()
         .sortedWith(compareByDescending<Pair<String, List<MatchRecord>>> { it.second.size }.thenBy { it.first })
 
     if (grouped.isEmpty()) {
-        Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+        Box(
+            modifier = modifier.fillMaxWidth(),
+            contentAlignment = Alignment.Center
+        ) {
             Text("No matches yet.", color = InkSoft, textAlign = TextAlign.Center)
         }
         return
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxWidth().weight(1f),
+        modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         items(grouped) { (name, list) ->
