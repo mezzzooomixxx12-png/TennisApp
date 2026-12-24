@@ -9,6 +9,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.tennistracker.data.CourtSurface
 
 val Parchment = Color(0xFFF1E7D0)
 val ParchmentDeep = Color(0xFFE3D5B8)
@@ -22,6 +23,13 @@ val ClayDark = Color(0xFF8C3F20)
 val Gold = Color(0xFFC9A227)
 val RuleLine = Color(0xFFCBB894)
 val NetColor = Color(0xFF3A2E22)
+
+fun surfaceColor(surface: CourtSurface): Color = when (surface) {
+    CourtSurface.CLAY -> Clay
+    CourtSurface.HARD -> Color(0xFF3F6278)
+    CourtSurface.GRASS -> Color(0xFF557A3E)
+    CourtSurface.CARPET -> Color(0xFF6E566F)
+}
 
 private val VintageColors = lightColorScheme(
     primary = Clay,
