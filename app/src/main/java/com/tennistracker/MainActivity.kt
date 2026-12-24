@@ -28,12 +28,21 @@ import com.tennistracker.ui.*
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val store = MatchStore(app)
+
     var matches by mutableStateOf(store.load())
+        private set
+
+    var weeklyHours by mutableStateOf(store.loadWeeklyHours())
         private set
 
     fun addMatch(record: MatchRecord) {
         matches = matches + record
         store.save(matches)
+    }
+
+    fun setWeeklyHours(key: String, hours: Float) {
+        weeklyHours = weeklyHours + (key to hours.coerceIn(0f, 60f))
+        store.saveWeeklyHours(weeklyHours)
     }
 
     fun historyAverage(excludeId: String? = null): Map<Skill, Double>? {
@@ -78,6 +87,8 @@ class MainActivity : ComponentActivity() {
                             when (tab) {
                                 AppTab.MENU -> MenuScreen(
                                     matches = vm.matches,
+                                    weeklyHours = vm.weeklyHours,
+                                    onSetWeeklyHours = { k, h -> vm.setWeeklyHours(k, h) },
                                     onGoLog = { tab = AppTab.LOG },
                                     onGoHistory = { tab = AppTab.HISTORY },
                                     onGoTeam = { tab = AppTab.TEAM },
@@ -98,7 +109,10 @@ class MainActivity : ComponentActivity() {
                                     matches = vm.matches,
                                     onSelect = { teammateDetail = it }
                                 )
-                                AppTab.SUMMARY -> AllTimeSummaryScreen(matches = vm.matches)
+                                AppTab.SUMMARY -> AllTimeSummaryScreen(
+                                    matches = vm.matches,
+                                    weeklyHours = vm.weeklyHours
+                                )
                             }
 
                             Column(modifier = Modifier.align(Alignment.BottomCenter)) {
