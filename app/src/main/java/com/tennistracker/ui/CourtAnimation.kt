@@ -20,23 +20,27 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
+import com.tennistracker.data.CourtSurface
 import kotlin.math.sin
 
-private val Waypoints = listOf(
-    0.28f to 0.87f,
-    0.74f to 0.14f,
-    0.26f to 0.13f,
-    0.72f to 0.87f
+private val SinglesWaypoints = listOf(
+    0.30f to 0.85f,
+    0.70f to 0.15f,
+    0.70f to 0.85f,
+    0.30f to 0.15f
 )
 
 @Composable
-fun CourtLoopAnimation(modifier: Modifier = Modifier) {
+fun CourtLoopAnimation(
+    surface: CourtSurface = CourtSurface.CLAY,
+    modifier: Modifier = Modifier
+) {
     val transition = rememberInfiniteTransition(label = "court")
     val progress by transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 5200, easing = LinearEasing),
+            animation = tween(durationMillis = 4200, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "ball"
@@ -59,9 +63,9 @@ fun CourtLoopAnimation(modifier: Modifier = Modifier) {
             val left = (size.width - cw) / 2f
             val top = (size.height - ch) / 2f
 
-            // Clay court
+            // Court in surface color
             drawRoundRect(
-                color = Clay,
+                color = surfaceColor(surface),
                 topLeft = Offset(left, top),
                 size = Size(cw, ch),
                 cornerRadius = CornerRadius(6.dp.toPx())
@@ -112,40 +116,36 @@ fun CourtLoopAnimation(modifier: Modifier = Modifier) {
                 )
             }
 
-            // Player home positions (2v2)
-            val homeYou = Offset(left + cw * 0.30f, top + ch * 0.93f)
-            val homePartner = Offset(left + cw * 0.70f, top + ch * 0.93f)
-            val homeOpp1 = Offset(left + cw * 0.30f, top + ch * 0.07f)
-            val homeOpp2 = Offset(left + cw * 0.70f, top + ch * 0.07f)
-
             // Ball interpolation
-            val segCount = Waypoints.size
+            val segCount = SinglesWaypoints.size
             val p = progress % 1f
             val segFloat = p * segCount.toFloat()
             val segIdx = segFloat.toInt().coerceIn(0, segCount - 1)
             val localT = segFloat - segIdx.toFloat()
-            val a = Waypoints[segIdx]
-            val b = Waypoints[(segIdx + 1) % segCount]
+            val a = SinglesWaypoints[segIdx]
+            val b = SinglesWaypoints[(segIdx + 1) % segCount]
             val bx = a.first + (b.first - a.first) * localT
             val by = a.second + (b.second - a.second) * localT
             val ballPos = Offset(left + cw * bx, top + ch * by)
 
-            fun shift(home: Offset): Offset {
-                val dx = (ballPos.x - home.x) * 0.10f
-                val dy = (ballPos.y - home.y) * 0.05f
-                return Offset(
-                    home.x + dx.coerceIn(-cw * 0.06f, cw * 0.06f),
-                    home.y + dy.coerceIn(-ch * 0.02f, ch * 0.02f)
-                )
+            // Singles players as dots with ring border
+            val centerX = left + cw / 2f
+            val youBase = Offset(centerX, top + ch * 0.90f)
+            val oppBase = Offset(centerX, top + ch * 0.10f)
+
+            fun swayed(base: Offset, factor: Float): Offset {
+                val target = base.x + (ballPos.x - base.x) * factor
+                val clamped = target.coerceIn(left + cw * 0.20f, left + cw * 0.80f)
+                return Offset(clamped, base.y)
             }
 
-            drawPlayer(shift(homeYou), Forest, cw)
-            drawPlayer(shift(homePartner), Forest, cw)
-            drawPlayer(shift(homeOpp1), Ink, cw)
-            drawPlayer(shift(homeOpp2), Ink, cw)
+            val playerRadius = cw * 0.062f
+            drawPlayerDot(swayed(youBase, 0.45f), fill = Forest, ring = PaperCard, radius = playerRadius)
+            drawPlayerDot(swayed(oppBase, 0.35f), fill = Ink, ring = PaperCard, radius = playerRadius)
 
+            // Ball
             val arc = sin(Math.PI * localT.toDouble()).toFloat()
-            val ballRadius = cw * 0.035f * (1f + 0.35f * arc)
+            val ballRadius = cw * 0.032f * (1f + 0.35f * arc)
             drawCircle(color = PaperCard.copy(alpha = 0.35f), radius = ballRadius * 1.5f, center = ballPos)
             drawCircle(color = PaperCard, radius = ballRadius, center = ballPos)
             drawCircle(color = Gold, radius = ballRadius * 0.5f, center = ballPos)
@@ -153,26 +153,20 @@ fun CourtLoopAnimation(modifier: Modifier = Modifier) {
     }
 }
 
-private fun DrawScope.drawPlayer(pos: Offset, color: Color, courtWidth: Float) {
-    val headR = courtWidth * 0.028f
-    val bodyW = courtWidth * 0.05f
-    val bodyH = courtWidth * 0.075f
-    drawRoundRect(
-        color = color,
-        topLeft = Offset(pos.x - bodyW / 2f, pos.y - bodyH * 0.1f),
-        size = Size(bodyW, bodyH),
-        cornerRadius = CornerRadius(bodyW / 2f)
-    )
+private fun DrawScope.drawPlayerDot(pos: Offset, fill: Color, ring: Color, radius: Float) {
+    // subtle drop shadow
     drawCircle(
-        color = color,
-        radius = headR,
-        center = Offset(pos.x, pos.y - bodyH * 0.4f)
+        color = Color.Black.copy(alpha = 0.18f),
+        radius = radius * 1.05f,
+        center = Offset(pos.x, pos.y + radius * 0.18f)
     )
-    drawLine(
-        color = color.copy(alpha = 0.8f),
-        start = Offset(pos.x + bodyW * 0.5f, pos.y - bodyH * 0.1f),
-        end = Offset(pos.x + bodyW * 0.9f, pos.y - bodyH * 0.5f),
-        strokeWidth = courtWidth * 0.01f,
-        cap = StrokeCap.Round
+    // outer ring border
+    drawCircle(
+        color = ring,
+        radius = radius,
+        center = pos,
+        style = Stroke(width = radius * 0.30f)
     )
+    // inner dot
+    drawCircle(color = fill, radius = radius * 0.62f, center = pos)
 }
