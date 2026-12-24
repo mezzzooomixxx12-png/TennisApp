@@ -27,9 +27,9 @@ import kotlin.math.sin
 @Composable
 fun PlaystyleRadarChart(
     labels: List<String>,
-    primaryValues: List<Float>,           // 0f..10f — your match
-    primaryLabelValues: List<String>,     // numbers shown under each axis
-    secondaryValues: List<Float>? = null, // 0f..10f — history comparison
+    primaryValues: List<Float>,
+    primaryLabelValues: List<String>,
+    secondaryValues: List<Float>? = null,
     modifier: Modifier = Modifier
 ) {
     val textMeasurer = rememberTextMeasurer()
@@ -39,7 +39,6 @@ fun PlaystyleRadarChart(
             val n = labels.size
             if (n < 3) return@Canvas
             val center = Offset(size.width / 2f, size.height / 2f)
-            // Slightly tighter radius for 7 axes so outer labels have breathing room
             val radiusFactor = if (n >= 7) 0.49f else 0.55f
             val maxRadius = (size.minDimension / 2f) * radiusFactor
             val stepAngle = (2.0 * PI / n).toFloat()
@@ -50,7 +49,6 @@ fun PlaystyleRadarChart(
                 return Offset(center.x + cos(angle) * r, center.y + sin(angle) * r)
             }
 
-            // 1. Polygon rings
             listOf(0.2f, 0.4f, 0.6f, 0.8f, 1.0f).forEach { frac ->
                 val path = Path()
                 for (i in 0 until n) {
@@ -60,24 +58,22 @@ fun PlaystyleRadarChart(
                 path.close()
                 drawPath(
                     path = path,
-                    color = GridLine.copy(alpha = if (frac == 1f) 0.55f else 0.25f),
+                    color = RuleLine.copy(alpha = if (frac == 1f) 0.95f else 0.5f),
                     style = Stroke(width = 1.dp.toPx())
                 )
             }
 
-            // 2. Spokes
             for (i in 0 until n) {
                 drawLine(
-                    color = GridLine.copy(alpha = 0.35f),
+                    color = RuleLine.copy(alpha = 0.7f),
                     start = center,
                     end = pointAt(i, 1f),
                     strokeWidth = 1.dp.toPx()
                 )
             }
 
-            // 3. Dashed reference circle
             drawCircle(
-                color = Color.White.copy(alpha = 0.35f),
+                color = Ink.copy(alpha = 0.25f),
                 radius = maxRadius * 0.42f,
                 center = center,
                 style = Stroke(
@@ -86,7 +82,6 @@ fun PlaystyleRadarChart(
                 )
             )
 
-            // 4. Secondary polygon (teal — history)
             if (secondaryValues != null && secondaryValues.size == n) {
                 val path = Path()
                 for (i in 0 until n) {
@@ -97,19 +92,18 @@ fun PlaystyleRadarChart(
                 drawPath(
                     path = path,
                     brush = Brush.radialGradient(
-                        colors = listOf(AccentTeal.copy(alpha = 0.30f), AccentTealDark.copy(alpha = 0.12f)),
+                        colors = listOf(Forest.copy(alpha = 0.28f), ForestSoft.copy(alpha = 0.12f)),
                         center = center,
                         radius = maxRadius
                     )
                 )
                 drawPath(
                     path = path,
-                    color = AccentTeal,
+                    color = Forest,
                     style = Stroke(width = 2.2.dp.toPx(), join = StrokeJoin.Round, cap = StrokeCap.Round)
                 )
             }
 
-            // 5. Primary polygon (red — this match)
             val primaryPath = Path()
             for (i in 0 until n) {
                 val p = pointAt(i, primaryValues.getOrElse(i) { 0f } / 10f)
@@ -119,25 +113,23 @@ fun PlaystyleRadarChart(
             drawPath(
                 path = primaryPath,
                 brush = Brush.radialGradient(
-                    colors = listOf(AccentRed.copy(alpha = 0.55f), AccentCoral.copy(alpha = 0.22f)),
+                    colors = listOf(Clay.copy(alpha = 0.50f), ClayDark.copy(alpha = 0.20f)),
                     center = center,
                     radius = maxRadius
                 )
             )
             drawPath(
                 path = primaryPath,
-                color = AccentRed,
-                style = Stroke(width = 2.8.dp.toPx(), join = StrokeJoin.Round, cap = StrokeCap.Round)
+                color = Clay,
+                style = Stroke(width = 2.6.dp.toPx(), join = StrokeJoin.Round, cap = StrokeCap.Round)
             )
 
-            // 6. Vertex dots
             for (i in 0 until n) {
                 val p = pointAt(i, primaryValues.getOrElse(i) { 0f } / 10f)
-                drawCircle(color = AccentRed, radius = 4.5.dp.toPx(), center = p)
-                drawCircle(color = Color.White, radius = 2.dp.toPx(), center = p)
+                drawCircle(color = Clay, radius = 4.5.dp.toPx(), center = p)
+                drawCircle(color = PaperCard, radius = 2.dp.toPx(), center = p)
             }
 
-            // 7. Axis labels + values
             val gap = 1.5.dp.toPx()
             val labelAnchor = if (n >= 7) 1.23f else 1.27f
             val labelFont = if (n >= 7) 8.5.sp else 10.sp
@@ -147,7 +139,7 @@ fun PlaystyleRadarChart(
                 val labelLayout = textMeasurer.measure(
                     text = labels.getOrElse(i) { "" },
                     style = TextStyle(
-                        color = TextMuted,
+                        color = InkSoft,
                         fontSize = labelFont,
                         fontWeight = FontWeight.SemiBold,
                         letterSpacing = 0.3.sp,
@@ -157,7 +149,7 @@ fun PlaystyleRadarChart(
                 val valueLayout = textMeasurer.measure(
                     text = primaryLabelValues.getOrElse(i) { "" },
                     style = TextStyle(
-                        color = TextPrimary,
+                        color = Ink,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         textAlign = TextAlign.Center
