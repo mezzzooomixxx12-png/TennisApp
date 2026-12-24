@@ -7,6 +7,7 @@ import java.io.File
 
 class MatchStore(private val context: Context) {
     private val file = File(context.filesDir, "tennis_matches.json")
+    private val hoursFile = File(context.filesDir, "weekly_hours.json")
 
     fun load(): List<MatchRecord> {
         if (!file.exists()) return emptyList()
@@ -24,10 +25,17 @@ class MatchStore(private val context: Context) {
                 } catch (_: Exception) {
                     MatchType.SINGLES
                 }
+                val surfaceName = o.optString("surface", CourtSurface.HARD.name)
+                val courtSurface = try {
+                    CourtSurface.valueOf(surfaceName)
+                } catch (_: Exception) {
+                    CourtSurface.HARD
+                }
                 MatchRecord(
                     id = o.optString("id"),
                     timestamp = o.optLong("timestamp"),
                     matchType = matchType,
+                    surface = courtSurface,
                     opponent = o.optString("opponent", "Opponent"),
                     partner = o.optString("partner", ""),
                     opponent2 = o.optString("opponent2", ""),
@@ -54,6 +62,7 @@ class MatchStore(private val context: Context) {
                 o.put("id", m.id)
                 o.put("timestamp", m.timestamp)
                 o.put("matchType", m.matchType.name)
+                o.put("surface", m.surface.name)
                 o.put("opponent", m.opponent)
                 o.put("partner", m.partner)
                 o.put("opponent2", m.opponent2)
@@ -70,6 +79,25 @@ class MatchStore(private val context: Context) {
                 arr.put(o)
             }
             file.writeText(arr.toString())
+        } catch (_: Exception) {
+        }
+    }
+
+    fun loadWeeklyHours(): Map<String, Float> {
+        if (!hoursFile.exists()) return emptyMap()
+        return try {
+            val obj = JSONObject(hoursFile.readText())
+            obj.keys().asSequence().associateWith { k -> obj.optDouble(k, 0.0).toFloat() }
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
+    fun saveWeeklyHours(map: Map<String, Float>) {
+        try {
+            val obj = JSONObject()
+            map.forEach { (k, v) -> obj.put(k, v.toDouble()) }
+            hoursFile.writeText(obj.toString())
         } catch (_: Exception) {
         }
     }
