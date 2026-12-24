@@ -11,10 +11,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -37,7 +40,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val list = if (excludeId == null) matches else matches.filter { it.id != excludeId }
         if (list.isEmpty()) return null
         return Skill.entries.associateWith { skill ->
-            list.map { it.ratings[skill] ?: 5 }.average()
+            list.map { it.ratings[skill] ?: 6 }.average()
         }
     }
 }
@@ -49,20 +52,37 @@ class MainActivity : ComponentActivity() {
         setContent {
             TennisTrackerTheme {
                 val vm: MainViewModel = viewModel()
-                var tab by remember { mutableStateOf(AppTab.LOG) }
+                var tab by remember { mutableStateOf(AppTab.MENU) }
                 var detailMatch by remember { mutableStateOf<MatchRecord?>(null) }
+                var teammateDetail by remember { mutableStateOf<String?>(null) }
 
-                Surface(modifier = Modifier.fillMaxSize().background(BgDark)) {
+                Surface(modifier = Modifier.fillMaxSize().background(Parchment)) {
                     Box(modifier = Modifier.fillMaxSize()) {
                         val m = detailMatch
+                        val t = teammateDetail
                         if (m != null) {
                             MatchSummaryScreen(
                                 match = m,
                                 historyAvg = vm.historyAverage(excludeId = m.id),
                                 onBack = { detailMatch = null }
                             )
+                        } else if (t != null) {
+                            TeammateDetailScreen(
+                                teammate = t,
+                                matches = vm.matches,
+                                allMatches = vm.matches,
+                                onBack = { teammateDetail = null },
+                                onSelectMatch = { detailMatch = it }
+                            )
                         } else {
                             when (tab) {
+                                AppTab.MENU -> MenuScreen(
+                                    matches = vm.matches,
+                                    onGoLog = { tab = AppTab.LOG },
+                                    onGoHistory = { tab = AppTab.HISTORY },
+                                    onGoTeam = { tab = AppTab.TEAM },
+                                    onGoSummary = { tab = AppTab.SUMMARY }
+                                )
                                 AppTab.LOG -> LogMatchScreen(
                                     onSave = { record ->
                                         vm.addMatch(record)
@@ -74,52 +94,62 @@ class MainActivity : ComponentActivity() {
                                     matches = vm.matches,
                                     onSelectMatch = { detailMatch = it }
                                 )
+                                AppTab.TEAM -> TeammatesScreen(
+                                    matches = vm.matches,
+                                    onSelect = { teammateDetail = it }
+                                )
                                 AppTab.SUMMARY -> AllTimeSummaryScreen(matches = vm.matches)
                             }
 
-                            NavigationBar(
-                                modifier = Modifier.align(Alignment.BottomCenter),
-                                containerColor = BgPanel
-                            ) {
-                                NavigationBarItem(
-                                    selected = tab == AppTab.LOG,
-                                    onClick = { tab = AppTab.LOG },
-                                    icon = { Icon(Icons.Default.Add, null) },
-                                    label = { Text("Log") },
-                                    colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = AccentRed,
-                                        selectedTextColor = AccentRed,
-                                        indicatorColor = AccentRed.copy(alpha = 0.15f),
-                                        unselectedIconColor = TextMuted,
-                                        unselectedTextColor = TextMuted
+                            Column(modifier = Modifier.align(Alignment.BottomCenter)) {
+                                HorizontalDivider(color = RuleLine, thickness = 1.dp)
+                                NavigationBar(
+                                    containerColor = PaperCard,
+                                    tonalElevation = 0.dp
+                                ) {
+                                    val itemColors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = Clay,
+                                        selectedTextColor = Clay,
+                                        indicatorColor = Color.Transparent,
+                                        unselectedIconColor = InkSoft,
+                                        unselectedTextColor = InkSoft
                                     )
-                                )
-                                NavigationBarItem(
-                                    selected = tab == AppTab.HISTORY,
-                                    onClick = { tab = AppTab.HISTORY },
-                                    icon = { Icon(Icons.Default.History, null) },
-                                    label = { Text("History") },
-                                    colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = AccentRed,
-                                        selectedTextColor = AccentRed,
-                                        indicatorColor = AccentRed.copy(alpha = 0.15f),
-                                        unselectedIconColor = TextMuted,
-                                        unselectedTextColor = TextMuted
+                                    NavigationBarItem(
+                                        selected = tab == AppTab.MENU,
+                                        onClick = { tab = AppTab.MENU },
+                                        icon = { Icon(Icons.Default.Home, null) },
+                                        label = { Text("Menu", style = MaterialTheme.typography.labelSmall) },
+                                        colors = itemColors
                                     )
-                                )
-                                NavigationBarItem(
-                                    selected = tab == AppTab.SUMMARY,
-                                    onClick = { tab = AppTab.SUMMARY },
-                                    icon = { Icon(Icons.Default.BarChart, null) },
-                                    label = { Text("Summary") },
-                                    colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = AccentRed,
-                                        selectedTextColor = AccentRed,
-                                        indicatorColor = AccentRed.copy(alpha = 0.15f),
-                                        unselectedIconColor = TextMuted,
-                                        unselectedTextColor = TextMuted
+                                    NavigationBarItem(
+                                        selected = tab == AppTab.LOG,
+                                        onClick = { tab = AppTab.LOG },
+                                        icon = { Icon(Icons.Default.Add, null) },
+                                        label = { Text("Log", style = MaterialTheme.typography.labelSmall) },
+                                        colors = itemColors
                                     )
-                                )
+                                    NavigationBarItem(
+                                        selected = tab == AppTab.HISTORY,
+                                        onClick = { tab = AppTab.HISTORY },
+                                        icon = { Icon(Icons.Default.History, null) },
+                                        label = { Text("History", style = MaterialTheme.typography.labelSmall) },
+                                        colors = itemColors
+                                    )
+                                    NavigationBarItem(
+                                        selected = tab == AppTab.TEAM,
+                                        onClick = { tab = AppTab.TEAM },
+                                        icon = { Icon(Icons.Default.People, null) },
+                                        label = { Text("Team", style = MaterialTheme.typography.labelSmall) },
+                                        colors = itemColors
+                                    )
+                                    NavigationBarItem(
+                                        selected = tab == AppTab.SUMMARY,
+                                        onClick = { tab = AppTab.SUMMARY },
+                                        icon = { Icon(Icons.Default.BarChart, null) },
+                                        label = { Text("Summary", style = MaterialTheme.typography.labelSmall) },
+                                        colors = itemColors
+                                    )
+                                }
                             }
                         }
                     }
