@@ -32,6 +32,7 @@ jobs:
             app/src/main/java/com/tennistracker/data/MatchStore.kt \
             app/src/main/java/com/tennistracker/ui/Theme.kt \
             app/src/main/java/com/tennistracker/ui/RadarChart.kt \
+            app/src/main/java/com/tennistracker/ui/CourtAnimation.kt \
             app/src/main/java/com/tennistracker/ui/Screens.kt; do
             if [ ! -f "$f" ]; then echo "MISSING: $f"; missing=1; fi
           done
@@ -63,5 +64,5 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: tennis-tracker-v2-debug
+          name: tennis-tracker-vintage-debug
           path: app/build/outputs/apk/debug/*.apk
