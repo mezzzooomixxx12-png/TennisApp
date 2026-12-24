@@ -20,17 +20,9 @@ class MatchStore(private val context: Context) {
                     ratingsObj.optInt(s.name, 6).coerceIn(1, 10)
                 }
                 val typeName = o.optString("matchType", MatchType.SINGLES.name)
-                val matchType = try {
-                    MatchType.valueOf(typeName)
-                } catch (_: Exception) {
-                    MatchType.SINGLES
-                }
+                val matchType = try { MatchType.valueOf(typeName) } catch (_: Exception) { MatchType.SINGLES }
                 val surfaceName = o.optString("surface", CourtSurface.HARD.name)
-                val courtSurface = try {
-                    CourtSurface.valueOf(surfaceName)
-                } catch (_: Exception) {
-                    CourtSurface.HARD
-                }
+                val courtSurface = try { CourtSurface.valueOf(surfaceName) } catch (_: Exception) { CourtSurface.HARD }
                 MatchRecord(
                     id = o.optString("id"),
                     timestamp = o.optLong("timestamp"),
@@ -46,7 +38,9 @@ class MatchStore(private val context: Context) {
                     mtbYou = if (o.has("mtbYou") && !o.isNull("mtbYou")) o.optInt("mtbYou") else null,
                     mtbOpp = if (o.has("mtbOpp") && !o.isNull("mtbOpp")) o.optInt("mtbOpp") else null,
                     ratings = ratings,
-                    note = o.optString("note", "")
+                    note = o.optString("note", ""),
+                    energy = o.optInt("energy", 6).coerceIn(1, 10),
+                    focus = o.optInt("focus", 6).coerceIn(1, 10)
                 )
             }
         } catch (_: Exception) {
@@ -76,6 +70,8 @@ class MatchStore(private val context: Context) {
                 m.ratings.forEach { (k, v) -> r.put(k.name, v) }
                 o.put("ratings", r)
                 o.put("note", m.note)
+                o.put("energy", m.energy)
+                o.put("focus", m.focus)
                 arr.put(o)
             }
             file.writeText(arr.toString())
