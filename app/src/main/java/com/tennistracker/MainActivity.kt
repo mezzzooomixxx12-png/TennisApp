@@ -62,6 +62,70 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             list.map { it.ratings[skill] ?: 6 }.average()
         }
     }
+
+    fun exportBackup(): String = store.serializeBackup(matches, weeklyHours)
+
+    fun importBackup(json: String): Int {
+        val data = store.parseBackup(json) ?: return -1
+        val existingIds = matches.map { it.id }.toSet()
+        val newMatches = data.matches.filter { it.id !in existingIds }
+        if (newMatches.isNotEmpty()) {
+            matches = matches + newMatches
+            store.save(matches)
+        }
+        var hoursChanged = false
+        val mergedHours = weeklyHours.toMutableMap()
+        data.weeklyHours.forEach { (k, v) ->
+            val cur = mergedHours[k]
+            if ((cur == null || cur == 0f) && v != 0f) {
+                mergedHours[k] = v
+                hoursChanged = true
+            }
+        }
+        if (hoursChanged) {
+            weeklyHours = mergedHours
+            store.saveWeeklyHours(weeklyHours)
+        }
+        return newMatches.size
+    }
+
+    fun mergeNames(from: String, to: String): Int {
+        val f = from.trim()
+        val t = to.trim()
+        if (f.isEmpty() || t.isEmpty()) return 0
+        if (f.equals(t, ignoreCase = true)) return 0
+        var affected = 0
+        val updated = matches.map { m ->
+            val newOpp = if (m.opponent.trim().equals(f, ignoreCase = true)) t else m.opponent
+            val newOpp2 = if (m.opponent2.trim().equals(f, ignoreCase = true)) t else m.opponent2
+            val newPartner = if (m.partner.trim().equals(f, ignoreCase = true)) t else m.partner
+            if (newOpp != m.opponent || newOpp2 != m.opponent2 || newPartner != m.partner) {
+                affected++
+                m.copy(opponent = newOpp, opponent2 = newOpp2, partner = newPartner)
+            } else m
+        }
+        if (affected > 0) {
+            matches = updated
+            store.save(matches)
+        }
+        return affected
+    }
+
+    /** Alle bekannten Namen, zuletzt verwendete zuerst. */
+    fun knownNames(): List<String> {
+        val seen = mutableSetOf<String>()
+        val result = mutableListOf<String>()
+        matches.reversed().forEach { m ->
+            listOf(m.opponent, m.opponent2, m.partner).forEach { raw ->
+                val n = raw.trim()
+                if (n.isNotEmpty() && n !in seen) {
+                    seen.add(n)
+                    result.add(n)
+                }
+            }
+        }
+        return result
+    }
 }
 
 class MainActivity : ComponentActivity() {
@@ -76,6 +140,7 @@ class MainActivity : ComponentActivity() {
                 var teammateDetail by remember { mutableStateOf<String?>(null) }
                 var rivalDetail by remember { mutableStateOf<String?>(null) }
                 var editTarget by remember { mutableStateOf<MatchRecord?>(null) }
+                var mergeOpen by remember { mutableStateOf(false) }
 
                 Surface(modifier = Modifier.fillMaxSize().background(Parchment)) {
                     Box(modifier = Modifier.fillMaxSize()) {
@@ -85,9 +150,17 @@ class MainActivity : ComponentActivity() {
                         val r = rivalDetail
 
                         when {
+                            mergeOpen -> {
+                                MergeNamesScreen(
+                                    matches = vm.matches,
+                                    onMerge = { from, to -> vm.mergeNames(from, to) },
+                                    onBack = { mergeOpen = false }
+                                )
+                            }
                             e != null -> {
                                 LogMatchScreen(
                                     initialRecord = e,
+                                    knownNames = vm.knownNames(),
                                     onSave = { updated ->
                                         vm.updateMatch(updated)
                                         editTarget = null
@@ -142,6 +215,7 @@ class MainActivity : ComponentActivity() {
                                     )
                                     AppTab.LOG -> LogMatchScreen(
                                         initialRecord = null,
+                                        knownNames = vm.knownNames(),
                                         onSave = { record ->
                                             vm.addMatch(record)
                                             tab = AppTab.HISTORY
@@ -151,12 +225,15 @@ class MainActivity : ComponentActivity() {
                                     )
                                     AppTab.HISTORY -> HistoryScreen(
                                         matches = vm.matches,
-                                        onSelectMatch = { detailMatch = it }
+                                        onSelectMatch = { detailMatch = it },
+                                        exportBackup = { vm.exportBackup() },
+                                        importBackup = { json -> vm.importBackup(json) }
                                     )
                                     AppTab.TEAM -> PlayersScreen(
                                         matches = vm.matches,
                                         onSelectTeammate = { teammateDetail = it },
-                                        onSelectRival = { rivalDetail = it }
+                                        onSelectRival = { rivalDetail = it },
+                                        onOpenMerge = { mergeOpen = true }
                                     )
                                     AppTab.SUMMARY -> AllTimeSummaryScreen(
                                         matches = vm.matches,
