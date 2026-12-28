@@ -1,5 +1,10 @@
 package com.tennistracker.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -17,9 +22,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CallMerge
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -30,8 +37,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tennistracker.data.CourtSurface
@@ -140,6 +149,25 @@ private fun VintageChip(
     }
 }
 
+/** Name-Chip — behält Groß-/Kleinschreibung (nicht uppercase) */
+@Composable
+private fun NameChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(4.dp))
+            .background(if (selected) Ink else Color.Transparent)
+            .border(1.dp, if (selected) Ink else RuleLine, RoundedCornerShape(4.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.bodySmall,
+            color = if (selected) PaperCard else Ink
+        )
+    }
+}
+
 @Composable
 private fun StatBox(label: String, value: String, modifier: Modifier = Modifier, accent: Color = Ink) {
     Column(
@@ -198,6 +226,165 @@ private fun hoursStreak(weeklyHours: Map<String, Float>): Int {
     return streak
 }
 
+private data class NameCount(val name: String, val count: Int)
+
+private fun nameCounts(matches: List<MatchRecord>): List<NameCount> {
+    val map = mutableMapOf<String, MutableSet<String>>()
+    matches.forEach { m ->
+        listOf(m.opponent, m.opponent2, m.partner).forEach { raw ->
+            val n = raw.trim()
+            if (n.isNotEmpty()) {
+                map.getOrPut(n) { mutableSetOf() }.add(m.id)
+            }
+        }
+    }
+    return map.map { NameCount(it.key, it.value.size) }
+        .sortedWith(compareByDescending<NameCount> { it.count }.thenBy { it.name })
+}
+
+/** Liefert die einzelnen Gegnernamen eines Matches (bei Doppeln beide, ohne Duplikate). */
+private fun opponentNames(m: MatchRecord): List<String> {
+    return if (m.matchType == MatchType.DOUBLES) {
+        listOfNotNull(
+            m.opponent.trim().takeIf { it.isNotBlank() },
+            m.opponent2.trim().takeIf { it.isNotBlank() }
+        ).distinct()
+    } else {
+        listOf(m.opponent.trim().ifBlank { "Opponent" })
+    }
+}
+
+// ============================================================
+// Scoreboard Block — "Name 6 6 10 / Name 3 3 8"
+// ============================================================
+
+@Composable
+fun ScoreboardBlock(
+    match: MatchRecord,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false
+) {
+    val columns = buildList {
+        add(match.set1You to match.set1Opp)
+        add(match.set2You to match.set2Opp)
+        if (match.isSplitSets && match.mtbYou != null && match.mtbOpp != null) {
+            add(match.mtbYou to match.mtbOpp)
+        }
+    }
+    val youLabel = if (match.matchType == MatchType.DOUBLES && match.partner.isNotBlank())
+        "You & ${match.partner}" else "You"
+    val oppLabel = match.opponentsLine
+
+    val scoreWidth = if (compact) 32.dp else 42.dp
+    val nameStyle = if (compact) MaterialTheme.typography.bodySmall
+    else MaterialTheme.typography.bodyMedium
+    val scoreStyle = if (compact) MaterialTheme.typography.bodySmall
+    else MaterialTheme.typography.titleMedium
+    val headerStyle = MaterialTheme.typography.labelSmall
+
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        // Header row
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Spacer(Modifier.weight(1f))
+            columns.forEachIndexed { i, _ ->
+                Text(
+                    when (i) {
+                        0 -> "S1"
+                        1 -> "S2"
+                        else -> "MTB"
+                    },
+                    style = headerStyle,
+                    color = InkSoft,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.width(scoreWidth)
+                )
+            }
+        }
+        // You row
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                youLabel,
+                style = nameStyle,
+                color = Ink,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            columns.forEachIndexed { i, pair ->
+                val (y, o) = pair
+                val won = y > o
+                Text(
+                    "$y",
+                    style = scoreStyle,
+                    color = if (won) Forest else Ink,
+                    fontWeight = if (won) FontWeight.Bold else FontWeight.Normal,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.width(scoreWidth)
+                )
+            }
+        }
+        // Opponent row
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                oppLabel,
+                style = nameStyle,
+                color = Ink,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            columns.forEachIndexed { i, pair ->
+                val (y, o) = pair
+                val won = o > y
+                Text(
+                    "$o",
+                    style = scoreStyle,
+                    color = if (won) Forest else Ink,
+                    fontWeight = if (won) FontWeight.Bold else FontWeight.Normal,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.width(scoreWidth)
+                )
+            }
+        }
+    }
+}
+
+// ============================================================
+// Share helpers
+// ============================================================
+
+private fun shareViaSheet(context: Context, title: String, text: String) {
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_TEXT, text)
+    }
+    context.startActivity(Intent.createChooser(intent, title))
+}
+
+private fun buildRivalShareText(rivalName: String, matches: List<MatchRecord>): String {
+    val wins = matches.count { it.wonMatch }
+    val losses = matches.size - wins
+    val pct = if (matches.isEmpty()) 0 else wins * 100 / matches.size
+    val lastWin = matches.filter { it.wonMatch }.maxByOrNull { it.timestamp }
+    val dateStr = lastWin?.let {
+        " · Letzter Sieg " + SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(Date(it.timestamp))
+    } ?: ""
+    return "Gegen $rivalName: $wins Siege, $losses Niederlagen ($pct%)$dateStr"
+}
+
+private fun buildTeammateShareText(teammate: String, matches: List<MatchRecord>): String {
+    val wins = matches.count { it.wonMatch }
+    val losses = matches.size - wins
+    val pct = if (matches.isEmpty()) 0 else wins * 100 / matches.size
+    val lastWin = matches.filter { it.wonMatch }.maxByOrNull { it.timestamp }
+    val dateStr = lastWin?.let {
+        " · Letzter Sieg " + SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(Date(it.timestamp))
+    } ?: ""
+    return "Mit $teammate: ${matches.size} Matches, $wins Siege, $losses Niederlagen ($pct%)$dateStr"
+}
+
 // ============================================================
 // MENU / HOME
 // ============================================================
@@ -243,7 +430,6 @@ fun MenuScreen(
             HorizontalDivider(color = RuleLine, thickness = 1.dp)
         }
 
-        // Streaks
         if (curWinStreak > 0 || curHoursStreak > 0) {
             VintageCard(title = "Streaks") {
                 Row(
@@ -405,6 +591,7 @@ fun MenuScreen(
 @Composable
 fun LogMatchScreen(
     initialRecord: MatchRecord? = null,
+    knownNames: List<String> = emptyList(),
     onSave: (MatchRecord) -> Unit,
     onCancel: () -> Unit
 ) {
@@ -445,6 +632,14 @@ fun LogMatchScreen(
             ?: if (splitSets) MatchRecord.validateMatchTiebreak(mtbYou, mtbOpp) else null
     }
 
+    fun suggestionsFor(input: String): List<String> {
+        val q = input.trim().lowercase()
+        if (q.isEmpty()) return knownNames.take(4)
+        return knownNames
+            .filter { it.lowercase().contains(q) && it.lowercase() != q }
+            .take(6)
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -468,7 +663,6 @@ fun LogMatchScreen(
         }
         HorizontalDivider(color = RuleLine, thickness = 1.dp)
 
-        // Date & time
         VintageCard(title = "When") {
             DateTimeField(timestamp = timestamp, onChange = { timestamp = it })
         }
@@ -476,15 +670,39 @@ fun LogMatchScreen(
         VintageCard(title = "Match Type") {
             MatchTypeToggle(selected = matchType, onSelect = { matchType = it })
             if (matchType == MatchType.SINGLES) {
-                VintageField(opponent, { opponent = it }, "Opponent name", Modifier.fillMaxWidth())
+                VintageField(
+                    value = opponent,
+                    onValueChange = { opponent = it },
+                    label = "Opponent name",
+                    modifier = Modifier.fillMaxWidth(),
+                    suggestions = suggestionsFor(opponent)
+                )
             } else {
-                VintageField(partner, { partner = it }, "Your partner", Modifier.fillMaxWidth())
+                VintageField(
+                    value = partner,
+                    onValueChange = { partner = it },
+                    label = "Your partner",
+                    modifier = Modifier.fillMaxWidth(),
+                    suggestions = suggestionsFor(partner)
+                )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    VintageField(opponent, { opponent = it }, "Opponent 1", Modifier.weight(1f))
-                    VintageField(opponent2, { opponent2 = it }, "Opponent 2", Modifier.weight(1f))
+                    VintageField(
+                        value = opponent,
+                        onValueChange = { opponent = it },
+                        label = "Opponent 1",
+                        modifier = Modifier.weight(1f),
+                        suggestions = suggestionsFor(opponent)
+                    )
+                    VintageField(
+                        value = opponent2,
+                        onValueChange = { opponent2 = it },
+                        label = "Opponent 2",
+                        modifier = Modifier.weight(1f),
+                        suggestions = suggestionsFor(opponent2)
+                    )
                 }
             }
         }
@@ -810,30 +1028,45 @@ private fun MatchTypeToggle(selected: MatchType, onSelect: (MatchType) -> Unit) 
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun VintageField(
     value: String,
     onValueChange: (String) -> Unit,
     label: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    suggestions: List<String> = emptyList()
 ) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        label = { Text(label) },
-        modifier = modifier,
-        singleLine = true,
-        shape = RoundedCornerShape(4.dp),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = Clay,
-            unfocusedBorderColor = RuleLine,
-            focusedLabelColor = Clay,
-            unfocusedLabelColor = InkSoft,
-            cursorColor = Clay,
-            focusedTextColor = Ink,
-            unfocusedTextColor = Ink
+    Column(modifier = modifier) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            label = { Text(label) },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            shape = RoundedCornerShape(4.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = Clay,
+                unfocusedBorderColor = RuleLine,
+                focusedLabelColor = Clay,
+                unfocusedLabelColor = InkSoft,
+                cursorColor = Clay,
+                focusedTextColor = Ink,
+                unfocusedTextColor = Ink
+            )
         )
-    )
+        if (suggestions.isNotEmpty()) {
+            Spacer(Modifier.height(4.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                suggestions.forEach { name ->
+                    NameChip(label = name, selected = false, onClick = { onValueChange(name) })
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -925,7 +1158,7 @@ private fun HoursStepper(value: Float, onChange: (Float) -> Unit) {
 }
 
 // ============================================================
-// MATCH SUMMARY (with edit/delete, surface perf, energy/focus)
+// MATCH SUMMARY
 // ============================================================
 
 @Composable
@@ -995,7 +1228,7 @@ fun MatchSummaryScreen(
                                 .background(surfaceColor(match.surface))
                         )
                         Text(
-                            "${match.surface.label} · ${match.scoreSummary}",
+                            match.surface.label,
                             style = MaterialTheme.typography.bodyMedium,
                             color = InkSoft
                         )
@@ -1021,7 +1254,10 @@ fun MatchSummaryScreen(
             }
         }
 
-        // Body & Mind
+        VintageCard(title = "Score") {
+            ScoreboardBlock(match)
+        }
+
         VintageCard(title = "Body & Mind") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1184,16 +1420,22 @@ private fun SurfacePerformanceCard(allMatches: List<MatchRecord>, highlight: Cou
 }
 
 // ============================================================
-// HISTORY (with opponent search)
+// HISTORY
 // ============================================================
 
 @Composable
 fun HistoryScreen(
     matches: List<MatchRecord>,
-    onSelectMatch: (MatchRecord) -> Unit
+    onSelectMatch: (MatchRecord) -> Unit,
+    exportBackup: () -> String,
+    importBackup: (String) -> Int
 ) {
+    val context = LocalContext.current
     var filter by remember { mutableStateOf<MatchType?>(null) }
     var query by remember { mutableStateOf("") }
+    var showExport by remember { mutableStateOf(false) }
+    var showImport by remember { mutableStateOf(false) }
+    var importText by remember { mutableStateOf("") }
 
     val filtered = remember(matches, filter, query) {
         val q = query.trim().lowercase()
@@ -1214,8 +1456,20 @@ fun HistoryScreen(
             .padding(horizontal = 16.dp)
     ) {
         Spacer(Modifier.height(12.dp))
-        Text("HISTORY", style = MaterialTheme.typography.headlineLarge, color = Ink)
-        Text("Match ledger", style = MaterialTheme.typography.labelSmall, color = InkSoft)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("HISTORY", style = MaterialTheme.typography.headlineLarge, color = Ink)
+                Text("Match ledger", style = MaterialTheme.typography.labelSmall, color = InkSoft)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                VintageChip("Export", false) { showExport = true }
+                VintageChip("Import", false) { showImport = true }
+            }
+        }
         Spacer(Modifier.height(8.dp))
         HorizontalDivider(color = RuleLine, thickness = 1.dp)
         Spacer(Modifier.height(12.dp))
@@ -1274,11 +1528,11 @@ fun HistoryScreen(
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.Top
                         ) {
                             Column(
                                 modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Text(
                                     "vs ${match.opponentsLine}",
@@ -1304,13 +1558,8 @@ fun HistoryScreen(
                                         style = MaterialTheme.typography.labelSmall,
                                         color = InkSoft
                                     )
-                                    Text("·", style = MaterialTheme.typography.labelSmall, color = InkSoft)
-                                    Text(
-                                        match.scoreSummary,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = InkSoft
-                                    )
                                 }
+                                ScoreboardBlock(match, compact = true)
                                 Text(match.archetype, style = MaterialTheme.typography.labelSmall, color = Clay)
                             }
                             Column(horizontalAlignment = Alignment.End) {
@@ -1332,19 +1581,107 @@ fun HistoryScreen(
             }
         }
     }
+
+    if (showExport) {
+        val json = remember { exportBackup() }
+        AlertDialog(
+            onDismissRequest = { showExport = false },
+            title = { Text("Export History") },
+            text = {
+                Column {
+                    Text(
+                        "Speichere diesen Text. Du kannst ihn in einer neuen App-Version unter „Import“ wieder einfügen.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = InkSoft
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = json,
+                        onValueChange = {},
+                        readOnly = true,
+                        modifier = Modifier.fillMaxWidth().height(220.dp),
+                        textStyle = MaterialTheme.typography.labelSmall
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        TextButton(onClick = {
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            cm.setPrimaryClip(ClipData.newPlainText("tennis-backup", json))
+                            Toast.makeText(context, "In Zwischenablage kopiert", Toast.LENGTH_SHORT).show()
+                        }) { Text("Kopieren") }
+                        TextButton(onClick = {
+                            shareViaSheet(context, "Backup teilen", json)
+                        }) { Text("Teilen") }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showExport = false }) { Text("Schließen") }
+            }
+        )
+    }
+
+    if (showImport) {
+        AlertDialog(
+            onDismissRequest = { showImport = false },
+            title = { Text("Import History") },
+            text = {
+                Column {
+                    Text(
+                        "Füge den exportierten Text hier ein. Bestehende Matches bleiben erhalten.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = InkSoft
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = importText,
+                        onValueChange = { importText = it },
+                        modifier = Modifier.fillMaxWidth().height(220.dp),
+                        textStyle = MaterialTheme.typography.labelSmall,
+                        placeholder = { Text("JSON hier einfügen…", style = MaterialTheme.typography.labelSmall) }
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    TextButton(onClick = {
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        val clip = cm.primaryClip?.getItemAt(0)?.text?.toString() ?: ""
+                        if (clip.isNotBlank()) importText = clip
+                    }) { Text("Aus Zwischenablage einfügen") }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val added = importBackup(importText)
+                        if (added < 0) {
+                            Toast.makeText(context, "Ungültiges Format", Toast.LENGTH_SHORT).show()
+                        } else {
+                            Toast.makeText(context, "$added Matches importiert", Toast.LENGTH_SHORT).show()
+                            importText = ""
+                            showImport = false
+                        }
+                    },
+                    enabled = importText.isNotBlank()
+                ) { Text("Importieren") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showImport = false }) { Text("Abbrechen") }
+            }
+        )
+    }
 }
 
 // ============================================================
-// PLAYERS — Teammates | Rivals toggle
+// PLAYERS — Teammates | Rivals
 // ============================================================
 
 @Composable
 fun PlayersScreen(
     matches: List<MatchRecord>,
     onSelectTeammate: (String) -> Unit,
-    onSelectRival: (String) -> Unit
+    onSelectRival: (String) -> Unit,
+    onOpenMerge: () -> Unit
 ) {
-    var mode by remember { mutableStateOf(0) } // 0 = teammates, 1 = rivals
+    var mode by remember { mutableStateOf(0) }
 
     Column(
         modifier = Modifier
@@ -1354,12 +1691,22 @@ fun PlayersScreen(
             .padding(horizontal = 16.dp)
     ) {
         Spacer(Modifier.height(12.dp))
-        Text("PLAYERS", style = MaterialTheme.typography.headlineLarge, color = Ink)
-        Text(
-            if (mode == 0) "Doubles partners & record together" else "Head-to-head against rivals",
-            style = MaterialTheme.typography.labelSmall,
-            color = InkSoft
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("PLAYERS", style = MaterialTheme.typography.headlineLarge, color = Ink)
+                Text(
+                    if (mode == 0) "Doubles partners & record together" else "Head-to-head against rivals",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = InkSoft
+                )
+            }
+            IconButton(onClick = onOpenMerge) {
+                Icon(Icons.Default.CallMerge, "Namen zusammenführen", tint = Clay)
+            }
+        }
         Spacer(Modifier.height(8.dp))
         HorizontalDivider(color = RuleLine, thickness = 1.dp)
         Spacer(Modifier.height(12.dp))
@@ -1456,18 +1803,6 @@ private fun TeammatesList(
     }
 }
 
-/** Liefert die einzelnen Gegnernamen eines Matches (bei Doppeln beide, ohne Duplikate). */
-private fun opponentNames(m: MatchRecord): List<String> {
-    return if (m.matchType == MatchType.DOUBLES) {
-        listOfNotNull(
-            m.opponent.trim().takeIf { it.isNotBlank() },
-            m.opponent2.trim().takeIf { it.isNotBlank() }
-        ).distinct()
-    } else {
-        listOf(m.opponent.trim().ifBlank { "Opponent" })
-    }
-}
-
 @Composable
 private fun RivalsList(
     matches: List<MatchRecord>,
@@ -1543,6 +1878,7 @@ fun TeammateDetailScreen(
     onBack: () -> Unit,
     onSelectMatch: (MatchRecord) -> Unit
 ) {
+    val context = LocalContext.current
     val teamMatches = remember(matches, teammate) {
         matches.filter { it.matchType == MatchType.DOUBLES && it.partner.trim() == teammate.trim() }
     }
@@ -1566,9 +1902,14 @@ fun TeammateDetailScreen(
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Ink)
             }
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text("TEAMMATE", style = MaterialTheme.typography.labelMedium, color = Clay)
                 Text(teammate, style = MaterialTheme.typography.headlineMedium, color = Ink)
+            }
+            IconButton(onClick = {
+                shareViaSheet(context, "Teammate-Bilanz teilen", buildTeammateShareText(teammate, teamMatches))
+            }) {
+                Icon(Icons.Default.Share, "Share", tint = Ink)
             }
         }
 
@@ -1635,6 +1976,7 @@ fun RivalDetailScreen(
     onBack: () -> Unit,
     onSelectMatch: (MatchRecord) -> Unit
 ) {
+    val context = LocalContext.current
     val rivalMatches = remember(allMatches, rivalName) {
         allMatches.filter { m -> opponentNames(m).any { it == rivalName } }
     }
@@ -1658,9 +2000,14 @@ fun RivalDetailScreen(
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Ink)
             }
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text("HEAD-TO-HEAD", style = MaterialTheme.typography.labelMedium, color = Clay)
                 Text(rivalName, style = MaterialTheme.typography.headlineMedium, color = Ink)
+            }
+            IconButton(onClick = {
+                shareViaSheet(context, "Rival-Bilanz teilen", buildRivalShareText(rivalName, rivalMatches))
+            }) {
+                Icon(Icons.Default.Share, "Share", tint = Ink)
             }
         }
 
@@ -1770,7 +2117,141 @@ private fun MatchRowContent(m: MatchRecord) {
 }
 
 // ============================================================
-// ALL-TIME SUMMARY (surface perf, form trend, heatmap, hours)
+// MERGE NAMES
+// ============================================================
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun MergeNamesScreen(
+    matches: List<MatchRecord>,
+    onMerge: (String, String) -> Int,
+    onBack: () -> Unit
+) {
+    val counts = remember(matches) { nameCounts(matches) }
+    var from by remember { mutableStateOf<String?>(null) }
+    var to by remember { mutableStateOf<String?>(null) }
+    var customTarget by remember { mutableStateOf("") }
+    var resultMessage by remember { mutableStateOf<String?>(null) }
+
+    val effectiveTarget = customTarget.trim().ifBlank { to ?: "" }
+    val canMerge = !from.isNullOrBlank() && effectiveTarget.isNotBlank() &&
+        !from.equals(effectiveTarget, ignoreCase = true)
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Parchment)
+            .statusBarsPadding()
+    ) {
+        Row(
+            modifier = Modifier.padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Ink)
+            }
+            Column {
+                Text("NAMEN ZUSAMMENFÜHREN", style = MaterialTheme.typography.labelMedium, color = Clay)
+                Text("Duplikate bereinigen", style = MaterialTheme.typography.headlineMedium, color = Ink)
+            }
+        }
+        HorizontalDivider(color = RuleLine, thickness = 1.dp)
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (counts.isEmpty()) {
+                Text("Keine Namen vorhanden.", color = InkSoft)
+                return@Column
+            }
+
+            Text("1. ALTER NAME (WIRD ERSETZT)", style = MaterialTheme.typography.labelMedium, color = Clay)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                counts.forEach { nc ->
+                    NameChip(
+                        label = "${nc.name} · ${nc.count}",
+                        selected = from == nc.name,
+                        onClick = { from = nc.name }
+                    )
+                }
+            }
+
+            Text("2. NEUER NAME (BEHALTEN)", style = MaterialTheme.typography.labelMedium, color = Clay)
+            OutlinedTextField(
+                value = customTarget,
+                onValueChange = {
+                    customTarget = it
+                    if (it.isNotBlank()) to = null
+                },
+                label = { Text("Neuen Namen eingeben") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                shape = RoundedCornerShape(4.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = Clay,
+                    unfocusedBorderColor = RuleLine,
+                    focusedLabelColor = Clay,
+                    unfocusedLabelColor = InkSoft,
+                    cursorColor = Clay,
+                    focusedTextColor = Ink,
+                    unfocusedTextColor = Ink
+                )
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                counts.filter { it.name != from }.forEach { nc ->
+                    NameChip(
+                        label = "${nc.name} · ${nc.count}",
+                        selected = to == nc.name && customTarget.isBlank(),
+                        onClick = {
+                            to = nc.name
+                            customTarget = ""
+                        }
+                    )
+                }
+            }
+
+            Button(
+                onClick = {
+                    val affected = onMerge(from!!, effectiveTarget)
+                    resultMessage = "Erledigt: $affected Matches aktualisiert"
+                    from = null
+                    to = null
+                    customTarget = ""
+                },
+                enabled = canMerge,
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+                shape = RoundedCornerShape(4.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Clay, contentColor = PaperCard)
+            ) {
+                Text("ZUSAMMENFÜHREN", style = MaterialTheme.typography.labelLarge)
+            }
+
+            resultMessage?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Forest,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            Spacer(Modifier.height(60.dp))
+        }
+    }
+}
+
+// ============================================================
+// ALL-TIME SUMMARY
 // ============================================================
 
 @Composable
@@ -1815,7 +2296,6 @@ fun AllTimeSummaryScreen(
             }
         }
 
-        // Weekly hours
         VintageCard(title = "Weekly Court Hours") {
             val sorted = weeklyHours.toList()
                 .filter { it.second >= 0f }
@@ -1855,7 +2335,6 @@ fun AllTimeSummaryScreen(
             }
         }
 
-        // Activity heatmap
         VintageCard(title = "Activity — Last 12 Weeks") {
             ActivityHeatmap(
                 matches = filtered,
@@ -1879,7 +2358,6 @@ fun AllTimeSummaryScreen(
             }
         }
 
-        // Form trend
         if (filtered.isNotEmpty()) {
             VintageCard(title = "Form Trend — Last 10 Matches") {
                 FormTrendChart(
@@ -2067,7 +2545,6 @@ private fun FormTrendChart(matches: List<MatchRecord>, modifier: Modifier = Modi
         val h = size.height - padV * 2
         val n = recent.size
 
-        // Horizontal grid lines at 2,4,6,8,10
         for (i in 1..5) {
             val y = padV + h - (h * i / 5f)
             drawLine(
@@ -2086,7 +2563,6 @@ private fun FormTrendChart(matches: List<MatchRecord>, modifier: Modifier = Modi
             Offset(x, y)
         }
 
-        // Connecting lines
         for (i in 0 until points.size - 1) {
             drawLine(
                 color = Clay,
@@ -2097,7 +2573,6 @@ private fun FormTrendChart(matches: List<MatchRecord>, modifier: Modifier = Modi
             )
         }
 
-        // Dots colored by win/loss
         points.forEachIndexed { i, p ->
             val won = recent[i].wonMatch
             drawCircle(
