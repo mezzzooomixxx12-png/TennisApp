@@ -4,6 +4,9 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -1435,7 +1438,61 @@ fun HistoryScreen(
     var query by remember { mutableStateOf("") }
     var showExport by remember { mutableStateOf(false) }
     var showImport by remember { mutableStateOf(false) }
-    var importText by remember { mutableStateOf("") }
+
+    // SAF-Launcher: Datei speichern
+    val exportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri: Uri? ->
+        if (uri != null) {
+            try {
+                val json = exportBackup()
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(json.toByteArray(Charsets.UTF_8))
+                }
+                Toast.makeText(
+                    context,
+                    "Backup gespeichert (${json.length} Zeichen)",
+                    Toast.LENGTH_SHORT
+                ).show()
+            } catch (e: Exception) {
+                Toast.makeText(
+                    context,
+                    "Export fehlgeschlagen: ${e.message}",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+    // SAF-Launcher: Datei auswählen & importieren
+    val importLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            try {
+                val text = context.contentResolver.openInputStream(uri)
+                    ?.bufferedReader()?.use { it.readText() }
+                if (text.isNullOrBlank()) {
+                    Toast.makeText(context, "Datei ist leer", Toast.LENGTH_SHORT).show()
+                } else {
+                    val added = importBackup(text)
+                    if (added < 0) {
+                        Toast.makeText(context, "Ungültiges Format", Toast.LENGTH_SHORT).show()
+                    } else if (added == 0) {
+                        Toast.makeText(context, "Alle Matches waren bereits vorhanden", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(context, "$added Matches importiert", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            } catch (e: Exception) {
+                Toast.makeText(
+                    context,
+                    "Import fehlgeschlagen: ${e.message}",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
 
     val filtered = remember(matches, filter, query) {
         val q = query.trim().lowercase()
@@ -1466,8 +1523,8 @@ fun HistoryScreen(
                 Text("Match ledger", style = MaterialTheme.typography.labelSmall, color = InkSoft)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                VintageChip(label = "Export", selected = false, onClick = { showExport = true })
-                VintageChip(label = "Import", selected = false, onClick = { showImport = true })
+                VintageChip("Export", false) { showExport = true }
+                VintageChip("Import", false) { showImport = true }
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -1582,37 +1639,64 @@ fun HistoryScreen(
         }
     }
 
+    // ----- Export Dialog -----
     if (showExport) {
-        val json = remember { exportBackup() }
         AlertDialog(
             onDismissRequest = { showExport = false },
             title = { Text("Export History") },
             text = {
-                Column {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "Speichere diesen Text. Du kannst ihn in einer neuen App-Version unter „Import“ wieder einfügen.",
-                        style = MaterialTheme.typography.labelSmall,
+                        "Speichere deine komplette Historie als JSON-Datei — z. B. in Downloads oder Google Drive.",
+                        style = MaterialTheme.typography.bodySmall,
                         color = InkSoft
                     )
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = json,
-                        onValueChange = {},
-                        readOnly = true,
-                        modifier = Modifier.fillMaxWidth().height(220.dp),
-                        textStyle = MaterialTheme.typography.labelSmall
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        TextButton(onClick = {
-                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            cm.setPrimaryClip(ClipData.newPlainText("tennis-backup", json))
-                            Toast.makeText(context, "In Zwischenablage kopiert", Toast.LENGTH_SHORT).show()
-                        }) { Text("Kopieren") }
-                        TextButton(onClick = {
-                            shareViaSheet(context, "Backup teilen", json)
-                        }) { Text("Teilen") }
-                    }
+                    OutlinedButton(
+                        onClick = {
+                            showExport = false
+                            val fname = "tennis-backup-" +
+                                SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date()) +
+                                ".json"
+                            try {
+                                exportLauncher.launch(fname)
+                            } catch (e: Exception) {
+                                Toast.makeText(
+                                    context,
+                                    "Datei-Picker nicht verfügbar: ${e.message}",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(4.dp)
+                    ) { Text("Als Datei speichern") }
+                    OutlinedButton(
+                        onClick = {
+                            showExport = false
+                            try {
+                                val json = exportBackup()
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                cm.setPrimaryClip(ClipData.newPlainText("tennis-backup", json))
+                                Toast.makeText(
+                                    context,
+                                    "Kopiert (${json.length} Zeichen)",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            } catch (e: Exception) {
+                                Toast.makeText(context, "Fehler: ${e.message}", Toast.LENGTH_LONG).show()
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(4.dp)
+                    ) { Text("In Zwischenablage kopieren") }
+                    OutlinedButton(
+                        onClick = {
+                            showExport = false
+                            shareViaSheet(context, "Backup teilen", exportBackup())
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(4.dp)
+                    ) { Text("Teilen") }
                 }
             },
             confirmButton = {
@@ -1621,49 +1705,62 @@ fun HistoryScreen(
         )
     }
 
+    // ----- Import Dialog -----
     if (showImport) {
         AlertDialog(
             onDismissRequest = { showImport = false },
             title = { Text("Import History") },
             text = {
-                Column {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "Füge den exportierten Text hier ein. Bestehende Matches bleiben erhalten.",
-                        style = MaterialTheme.typography.labelSmall,
+                        "Füge Matches aus einem früheren Backup hinzu. Bestehende Matches bleiben erhalten.",
+                        style = MaterialTheme.typography.bodySmall,
                         color = InkSoft
                     )
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = importText,
-                        onValueChange = { importText = it },
-                        modifier = Modifier.fillMaxWidth().height(220.dp),
-                        textStyle = MaterialTheme.typography.labelSmall,
-                        placeholder = { Text("JSON hier einfügen…", style = MaterialTheme.typography.labelSmall) }
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    TextButton(onClick = {
-                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        val clip = cm.primaryClip?.getItemAt(0)?.text?.toString() ?: ""
-                        if (clip.isNotBlank()) importText = clip
-                    }) { Text("Aus Zwischenablage einfügen") }
+                    OutlinedButton(
+                        onClick = {
+                            showImport = false
+                            try {
+                                importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                            } catch (e: Exception) {
+                                Toast.makeText(
+                                    context,
+                                    "Datei-Picker nicht verfügbar: ${e.message}",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(4.dp)
+                    ) { Text("Datei auswählen") }
+                    OutlinedButton(
+                        onClick = {
+                            showImport = false
+                            try {
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                val clip = cm.primaryClip?.getItemAt(0)?.text?.toString() ?: ""
+                                if (clip.isBlank()) {
+                                    Toast.makeText(context, "Zwischenablage ist leer", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    val added = importBackup(clip)
+                                    if (added < 0) {
+                                        Toast.makeText(context, "Ungültiges Format", Toast.LENGTH_SHORT).show()
+                                    } else if (added == 0) {
+                                        Toast.makeText(context, "Alle Matches waren bereits vorhanden", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        Toast.makeText(context, "$added Matches importiert", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            } catch (e: Exception) {
+                                Toast.makeText(context, "Fehler: ${e.message}", Toast.LENGTH_LONG).show()
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(4.dp)
+                    ) { Text("Aus Zwischenablage") }
                 }
             },
             confirmButton = {
-                TextButton(
-                    onClick = {
-                        val added = importBackup(importText)
-                        if (added < 0) {
-                            Toast.makeText(context, "Ungültiges Format", Toast.LENGTH_SHORT).show()
-                        } else {
-                            Toast.makeText(context, "$added Matches importiert", Toast.LENGTH_SHORT).show()
-                            importText = ""
-                            showImport = false
-                        }
-                    },
-                    enabled = importText.isNotBlank()
-                ) { Text("Importieren") }
-            },
-            dismissButton = {
                 TextButton(onClick = { showImport = false }) { Text("Abbrechen") }
             }
         )
