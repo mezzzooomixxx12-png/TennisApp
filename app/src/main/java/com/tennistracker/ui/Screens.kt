@@ -1466,8 +1466,8 @@ fun HistoryScreen(
                 Text("Match ledger", style = MaterialTheme.typography.labelSmall, color = InkSoft)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                VintageChip("Export", false) { showExport = true }
-                VintageChip("Import", false) { showImport = true }
+                VintageChip(label = "Export", selected = false, onClick = { showExport = true })
+                VintageChip(label = "Import", selected = false, onClick = { showImport = true })
             }
         }
         Spacer(Modifier.height(8.dp))
