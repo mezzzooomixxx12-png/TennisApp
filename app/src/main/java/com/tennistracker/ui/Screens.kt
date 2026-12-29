@@ -41,7 +41,10 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -2372,92 +2375,136 @@ fun MergeNamesScreen(
 }
 
 // ============================================================
-// Consistency helpers + chart
+// Consistency helpers + chart (Body & Mind, by Year)
 // ============================================================
 
-private data class MonthConsistency(
-    val monthKey: String,
-    val label: String,
-    val score: Float?,
+private data class YearConsistency(
+    val year: Int,
+    val score: Float,
     val count: Int
 )
 
-private fun computeMonthlyConsistency(matches: List<MatchRecord>): List<MonthConsistency> {
+private fun computeYearlyConsistency(matches: List<MatchRecord>): List<YearConsistency> {
     if (matches.isEmpty()) return emptyList()
-    val fmt = SimpleDateFormat("yyyy-MM", Locale.US)
-    val labelFmt = SimpleDateFormat("MMM", Locale.getDefault())
+    val fmt = SimpleDateFormat("yyyy", Locale.US)
     val grouped = matches.groupBy { fmt.format(Date(it.timestamp)) }
     return grouped.entries
-        .sortedBy { it.key }
-        .takeLast(6)
-        .map { (key, list) ->
-            val ratings = list.map { it.overallRating }
-            val score = if (ratings.size >= 2) {
-                val mean = ratings.average()
-                val variance = ratings.map { (it - mean) * (it - mean) }.average()
-                val std = kotlin.math.sqrt(variance)
-                (10.0 - std).coerceIn(0.0, 10.0).toFloat()
-            } else null
-            val cal = Calendar.getInstance().apply { timeInMillis = list.first().timestamp }
-            MonthConsistency(key, labelFmt.format(cal.time), score, list.size)
+        .mapNotNull { (yearStr, list) ->
+            if (list.size < 2) return@mapNotNull null
+            val bodyMind = list.map { (it.energy + it.focus) / 2.0 }
+            val mean = bodyMind.average()
+            val variance = bodyMind.map { (it - mean) * (it - mean) }.average()
+            val std = kotlin.math.sqrt(variance)
+            val consistency = (10.0 - std).coerceIn(0.0, 10.0).toFloat()
+            YearConsistency(yearStr.toIntOrNull() ?: 0, consistency, list.size)
         }
+        .sortedBy { it.year }
 }
 
-private fun overallConsistency(matches: List<MatchRecord>): Float? {
+private fun overallBodyMindConsistency(matches: List<MatchRecord>): Float? {
     if (matches.size < 2) return null
-    val ratings = matches.map { it.overallRating }
-    val mean = ratings.average()
-    val variance = ratings.map { (it - mean) * (it - mean) }.average()
+    val bodyMind = matches.map { (it.energy + it.focus) / 2.0 }
+    val mean = bodyMind.average()
+    val variance = bodyMind.map { (it - mean) * (it - mean) }.average()
     val std = kotlin.math.sqrt(variance)
     return (10.0 - std).coerceIn(0.0, 10.0).toFloat()
 }
 
 @Composable
-private fun ConsistencyChart(
-    entries: List<MonthConsistency>,
+private fun ConsistencyTrendChart(
+    entries: List<YearConsistency>,
     modifier: Modifier = Modifier
 ) {
-    Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.Bottom,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        entries.forEach { entry ->
-            val frac = (entry.score ?: 0f) / 10f
-            Column(
-                modifier = Modifier.weight(1f),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Bottom
-            ) {
-                Text(
-                    if (entry.score != null) String.format(Locale.US, "%.1f", entry.score) else "–",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = InkSoft
-                )
-                Spacer(Modifier.height(2.dp))
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(
-                            (100f * frac.coerceIn(0f, 1f))
-                                .coerceAtLeast(if (entry.score != null) 4f else 1f).dp
-                        )
-                        .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
-                        .background(
-                            when {
-                                entry.score == null -> ParchmentDeep
-                                entry.score >= 7f -> Forest
-                                entry.score >= 4f -> Gold
-                                else -> Clay
-                            }
-                        )
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(entry.label, style = MaterialTheme.typography.labelSmall, color = InkSoft)
-                if (entry.count > 1) {
-                    Text("${entry.count}m", style = MaterialTheme.typography.labelSmall, color = InkSoft)
-                }
+    if (entries.isEmpty()) {
+        Box(modifier, contentAlignment = Alignment.Center) {
+            Text(
+                "Need at least 2 matches per year.",
+                style = MaterialTheme.typography.bodySmall,
+                color = InkSoft
+            )
+        }
+        return
+    }
+
+    val textMeasurer = rememberTextMeasurer()
+
+    Canvas(modifier = modifier) {
+        val padH = 24.dp.toPx()
+        val padTop = 24.dp.toPx()
+        val padBottom = 28.dp.toPx()
+        val w = size.width - padH * 2
+        val h = size.height - padTop - padBottom
+        val n = entries.size
+
+        // Horizontal grid lines at 2, 4, 6, 8, 10
+        for (i in 1..5) {
+            val y = padTop + h - (h * i / 5f)
+            drawLine(
+                color = RuleLine.copy(alpha = 0.35f),
+                start = Offset(padH, y),
+                end = Offset(size.width - padH, y),
+                strokeWidth = 1.dp.toPx()
+            )
+        }
+
+        val stepX = if (n > 1) w / (n - 1) else 0f
+        val points = entries.mapIndexed { i, e ->
+            val x = if (n == 1) padH + w / 2f else padH + stepX * i
+            val y = padTop + h - (h * e.score / 10f)
+            Offset(x, y)
+        }
+
+        // Connecting line
+        for (i in 0 until points.size - 1) {
+            drawLine(
+                color = Clay,
+                start = points[i],
+                end = points[i + 1],
+                strokeWidth = 2.5.dp.toPx(),
+                cap = StrokeCap.Round
+            )
+        }
+
+        // Dots + labels
+        points.forEachIndexed { i, p ->
+            val score = entries[i].score
+            val dotColor = when {
+                score >= 7f -> Forest
+                score >= 4f -> Gold
+                else -> Clay
             }
+            drawCircle(color = dotColor, radius = 5.dp.toPx(), center = p)
+            drawCircle(color = PaperCard, radius = 2.dp.toPx(), center = p)
+
+            // Score above dot
+            val valueLayout = textMeasurer.measure(
+                text = String.format(Locale.US, "%.1f", score),
+                style = TextStyle(
+                    color = Ink,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
+                )
+            )
+            drawText(
+                textLayoutResult = valueLayout,
+                topLeft = Offset(p.x - valueLayout.size.width / 2f, p.y - 20.dp.toPx())
+            )
+
+            // Year below dot
+            val yearLayout = textMeasurer.measure(
+                text = entries[i].year.toString(),
+                style = TextStyle(
+                    color = InkSoft,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center
+                )
+            )
+            drawText(
+                textLayoutResult = yearLayout,
+                topLeft = Offset(p.x - yearLayout.size.width / 2f, padTop + h + 8.dp.toPx())
+            )
         }
     }
 }
@@ -2587,9 +2634,9 @@ fun AllTimeSummaryScreen(
         }
 
         if (filtered.isNotEmpty()) {
-            VintageCard(title = "Consistency by Month") {
-                val monthly = remember(filtered) { computeMonthlyConsistency(filtered) }
-                val overall = remember(filtered) { overallConsistency(filtered) }
+            VintageCard(title = "Consistency by Year — Body & Mind") {
+                val yearly = remember(filtered) { computeYearlyConsistency(filtered) }
+                val overall = remember(filtered) { overallBodyMindConsistency(filtered) }
                 if (overall != null) {
                     Text(
                         String.format(Locale.US, "Overall consistency: %.1f / 10", overall),
@@ -2604,13 +2651,29 @@ fun AllTimeSummaryScreen(
                         color = InkSoft
                     )
                 }
-                if (monthly.isNotEmpty()) {
-                    ConsistencyChart(
-                        entries = monthly,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(150.dp)
-                    )
+                Text(
+                    "Body & Mind = (Energy + Focus) / 2 · dots colored by consistency",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = InkSoft
+                )
+                ConsistencyTrendChart(
+                    entries = yearly,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(180.dp)
+                )
+                if (yearly.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        LegendSwatch("≥ 7", Forest)
+                        Spacer(Modifier.width(12.dp))
+                        LegendSwatch("4–7", Gold)
+                        Spacer(Modifier.width(12.dp))
+                        LegendSwatch("< 4", Clay)
+                    }
                 }
             }
         }
