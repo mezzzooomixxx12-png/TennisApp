@@ -5,9 +5,9 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -62,7 +62,7 @@ enum class AppTab(val title: String) {
     MENU("Menu"),
     LOG("Log"),
     HISTORY("History"),
-    TEAM("Team"),
+    TEAM("Players"),
     SUMMARY("Summary")
 }
 
@@ -152,7 +152,6 @@ private fun VintageChip(
     }
 }
 
-/** Name-Chip — behält Groß-/Kleinschreibung (nicht uppercase) */
 @Composable
 private fun NameChip(label: String, selected: Boolean, onClick: () -> Unit) {
     Box(
@@ -245,7 +244,6 @@ private fun nameCounts(matches: List<MatchRecord>): List<NameCount> {
         .sortedWith(compareByDescending<NameCount> { it.count }.thenBy { it.name })
 }
 
-/** Liefert die einzelnen Gegnernamen eines Matches (bei Doppeln beide, ohne Duplikate). */
 private fun opponentNames(m: MatchRecord): List<String> {
     return if (m.matchType == MatchType.DOUBLES) {
         listOfNotNull(
@@ -258,7 +256,7 @@ private fun opponentNames(m: MatchRecord): List<String> {
 }
 
 // ============================================================
-// Scoreboard Block — "Name 6 6 10 / Name 3 3 8"
+// Scoreboard Block
 // ============================================================
 
 @Composable
@@ -278,15 +276,14 @@ fun ScoreboardBlock(
         "You & ${match.partner}" else "You"
     val oppLabel = match.opponentsLine
 
-    val scoreWidth = if (compact) 32.dp else 42.dp
+    val scoreWidth = if (compact) 30.dp else 40.dp
     val nameStyle = if (compact) MaterialTheme.typography.bodySmall
     else MaterialTheme.typography.bodyMedium
     val scoreStyle = if (compact) MaterialTheme.typography.bodySmall
     else MaterialTheme.typography.titleMedium
     val headerStyle = MaterialTheme.typography.labelSmall
 
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        // Header row
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(1.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Spacer(Modifier.weight(1f))
             columns.forEachIndexed { i, _ ->
@@ -303,7 +300,6 @@ fun ScoreboardBlock(
                 )
             }
         }
-        // You row
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 youLabel,
@@ -314,7 +310,7 @@ fun ScoreboardBlock(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-            columns.forEachIndexed { i, pair ->
+            columns.forEachIndexed { _, pair ->
                 val (y, o) = pair
                 val won = y > o
                 Text(
@@ -327,7 +323,6 @@ fun ScoreboardBlock(
                 )
             }
         }
-        // Opponent row
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 oppLabel,
@@ -338,7 +333,7 @@ fun ScoreboardBlock(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-            columns.forEachIndexed { i, pair ->
+            columns.forEachIndexed { _, pair ->
                 val (y, o) = pair
                 val won = o > y
                 Text(
@@ -354,8 +349,60 @@ fun ScoreboardBlock(
     }
 }
 
+@Composable
+private fun MatchScoreTableCard(
+    match: MatchRecord,
+    onClick: (() -> Unit)? = null
+) {
+    VintageCard(onClick = onClick) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(9.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(surfaceColor(match.surface))
+                )
+                Text(match.surface.label, style = MaterialTheme.typography.labelSmall, color = InkSoft)
+                Text("·", style = MaterialTheme.typography.labelSmall, color = InkSoft)
+                Text(
+                    SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date(match.timestamp)),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = InkSoft
+                )
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    if (match.wonMatch) "WIN" else "LOSS",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (match.wonMatch) Forest else Clay,
+                    fontWeight = FontWeight.Bold
+                )
+                Text("·", style = MaterialTheme.typography.labelSmall, color = InkSoft)
+                Text(
+                    String.format(Locale.US, "Ø %.1f", match.overallRating),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = InkSoft
+                )
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        ScoreboardBlock(match, modifier = Modifier.fillMaxWidth())
+    }
+}
+
 // ============================================================
-// Share helpers
+// Share helpers (Text)
 // ============================================================
 
 private fun shareViaSheet(context: Context, title: String, text: String) {
@@ -364,28 +411,6 @@ private fun shareViaSheet(context: Context, title: String, text: String) {
         putExtra(Intent.EXTRA_TEXT, text)
     }
     context.startActivity(Intent.createChooser(intent, title))
-}
-
-private fun buildRivalShareText(rivalName: String, matches: List<MatchRecord>): String {
-    val wins = matches.count { it.wonMatch }
-    val losses = matches.size - wins
-    val pct = if (matches.isEmpty()) 0 else wins * 100 / matches.size
-    val lastWin = matches.filter { it.wonMatch }.maxByOrNull { it.timestamp }
-    val dateStr = lastWin?.let {
-        " · Letzter Sieg " + SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(Date(it.timestamp))
-    } ?: ""
-    return "Gegen $rivalName: $wins Siege, $losses Niederlagen ($pct%)$dateStr"
-}
-
-private fun buildTeammateShareText(teammate: String, matches: List<MatchRecord>): String {
-    val wins = matches.count { it.wonMatch }
-    val losses = matches.size - wins
-    val pct = if (matches.isEmpty()) 0 else wins * 100 / matches.size
-    val lastWin = matches.filter { it.wonMatch }.maxByOrNull { it.timestamp }
-    val dateStr = lastWin?.let {
-        " · Letzter Sieg " + SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(Date(it.timestamp))
-    } ?: ""
-    return "Mit $teammate: ${matches.size} Matches, $wins Siege, $losses Niederlagen ($pct%)$dateStr"
 }
 
 // ============================================================
@@ -588,7 +613,7 @@ fun MenuScreen(
 }
 
 // ============================================================
-// LOG MATCH (create + edit)
+// LOG MATCH
 // ============================================================
 
 @Composable
@@ -637,7 +662,7 @@ fun LogMatchScreen(
 
     fun suggestionsFor(input: String): List<String> {
         val q = input.trim().lowercase()
-        if (q.isEmpty()) return knownNames.take(4)
+        if (q.isEmpty()) return knownNames.take(5)
         return knownNames
             .filter { it.lowercase().contains(q) && it.lowercase() != q }
             .take(6)
@@ -1423,7 +1448,7 @@ private fun SurfacePerformanceCard(allMatches: List<MatchRecord>, highlight: Cou
 }
 
 // ============================================================
-// HISTORY
+// HISTORY (with SAF export / import)
 // ============================================================
 
 @Composable
@@ -1439,7 +1464,6 @@ fun HistoryScreen(
     var showExport by remember { mutableStateOf(false) }
     var showImport by remember { mutableStateOf(false) }
 
-    // SAF-Launcher: Datei speichern
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri: Uri? ->
@@ -1464,7 +1488,6 @@ fun HistoryScreen(
         }
     }
 
-    // SAF-Launcher: Datei auswählen & importieren
     val importLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
@@ -1523,8 +1546,8 @@ fun HistoryScreen(
                 Text("Match ledger", style = MaterialTheme.typography.labelSmall, color = InkSoft)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                VintageChip("Export", false) { showExport = true }
-                VintageChip("Import", false) { showImport = true }
+                VintageChip(label = "Export", selected = false, onClick = { showExport = true })
+                VintageChip(label = "Import", selected = false, onClick = { showImport = true })
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -1581,65 +1604,13 @@ fun HistoryScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 items(filtered.reversed()) { match ->
-                    VintageCard(onClick = { onSelectMatch(match) }) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Text(
-                                    "vs ${match.opponentsLine}",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = Ink
-                                )
-                                if (match.matchType == MatchType.DOUBLES) {
-                                    val partnerText = if (match.partner.isBlank()) "Doubles" else "with ${match.partner}"
-                                    Text(partnerText, style = MaterialTheme.typography.labelSmall, color = Forest)
-                                }
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(10.dp)
-                                            .clip(RoundedCornerShape(2.dp))
-                                            .background(surfaceColor(match.surface))
-                                    )
-                                    Text(
-                                        match.surface.label,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = InkSoft
-                                    )
-                                }
-                                ScoreboardBlock(match, compact = true)
-                                Text(match.archetype, style = MaterialTheme.typography.labelSmall, color = Clay)
-                            }
-                            Column(horizontalAlignment = Alignment.End) {
-                                Text(
-                                    if (match.wonMatch) "WIN" else "LOSS",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = if (match.wonMatch) Forest else Clay
-                                )
-                                Text(
-                                    String.format(Locale.US, "%.1f/10", match.overallRating),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = InkSoft
-                                )
-                            }
-                        }
-                    }
+                    MatchScoreTableCard(match, onClick = { onSelectMatch(match) })
                 }
                 item { Spacer(Modifier.height(90.dp)) }
             }
         }
     }
 
-    // ----- Export Dialog -----
     if (showExport) {
         AlertDialog(
             onDismissRequest = { showExport = false },
@@ -1705,7 +1676,6 @@ fun HistoryScreen(
         )
     }
 
-    // ----- Import Dialog -----
     if (showImport) {
         AlertDialog(
             onDismissRequest = { showImport = false },
@@ -1843,6 +1813,68 @@ fun PlayersScreen(
     }
 }
 
+private data class ChemistryEntry(
+    val name: String,
+    val chemistry: Float,
+    val winPct: Int,
+    val avgFeel: Double,
+    val matches: Int
+)
+
+@Composable
+private fun TopChemistryCard(grouped: List<Pair<String, List<MatchRecord>>>) {
+    if (grouped.isEmpty()) return
+    val top = remember(grouped) {
+        grouped.map { (name, list) ->
+            val wins = list.count { it.wonMatch }
+            val winPct = if (list.isEmpty()) 0 else wins * 100 / list.size
+            val avgFeel = if (list.isEmpty()) 0.0 else list.map { it.overallRating }.average()
+            val chemistry = ((winPct + avgFeel * 10.0) / 2.0).coerceIn(0.0, 100.0)
+            ChemistryEntry(name, chemistry.toFloat(), winPct, avgFeel, list.size)
+        }.sortedByDescending { it.chemistry }.take(3)
+    }
+    VintageCard(title = "Top 3 Chemistry") {
+        top.forEachIndexed { index, entry ->
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        "${index + 1}.",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Clay,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        entry.name,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Ink,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        String.format(Locale.US, "%.0f / 100", entry.chemistry),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Forest,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        "Win ${entry.winPct}% · Feel ${String.format(Locale.US, "%.1f", entry.avgFeel)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = InkSoft
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun TeammatesList(
     matches: List<MatchRecord>,
@@ -1867,6 +1899,7 @@ private fun TeammatesList(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        item { TopChemistryCard(grouped) }
         items(grouped) { (name, list) ->
             val wins = list.count { it.wonMatch }
             val losses = list.size - wins
@@ -1975,7 +2008,7 @@ fun TeammateDetailScreen(
     onBack: () -> Unit,
     onSelectMatch: (MatchRecord) -> Unit
 ) {
-    val context = LocalContext.current
+    var showShare by remember { mutableStateOf(false) }
     val teamMatches = remember(matches, teammate) {
         matches.filter { it.matchType == MatchType.DOUBLES && it.partner.trim() == teammate.trim() }
     }
@@ -1985,6 +2018,7 @@ fun TeammateDetailScreen(
     val wins = teamMatches.count { it.wonMatch }
     val losses = teamMatches.size - wins
     val winPct = if (teamMatches.isEmpty()) 0 else wins * 100 / teamMatches.size
+    val avgFeel = if (teamMatches.isEmpty()) 0.0 else teamMatches.map { it.overallRating }.average()
 
     Column(
         modifier = Modifier
@@ -2003,9 +2037,7 @@ fun TeammateDetailScreen(
                 Text("TEAMMATE", style = MaterialTheme.typography.labelMedium, color = Clay)
                 Text(teammate, style = MaterialTheme.typography.headlineMedium, color = Ink)
             }
-            IconButton(onClick = {
-                shareViaSheet(context, "Teammate-Bilanz teilen", buildTeammateShareText(teammate, teamMatches))
-            }) {
+            IconButton(onClick = { showShare = true }) {
                 Icon(Icons.Default.Share, "Share", tint = Ink)
             }
         }
@@ -2056,12 +2088,33 @@ fun TeammateDetailScreen(
             item { Text("MATCHES TOGETHER", style = MaterialTheme.typography.labelMedium, color = Clay) }
 
             items(teamMatches.reversed()) { m ->
-                VintageCard(onClick = { onSelectMatch(m) }) {
-                    MatchRowContent(m)
-                }
+                MatchScoreTableCard(m, onClick = { onSelectMatch(m) })
             }
 
             item { Spacer(Modifier.height(90.dp)) }
+        }
+
+        if (showShare) {
+            SharePreviewDialog(
+                payload = SharePayload(
+                    title = "Mit $teammate",
+                    subtitle = "Teammate-Bilanz",
+                    stats = listOf(
+                        "Matches" to "${teamMatches.size}",
+                        "Wins" to "$wins",
+                        "Win %" to "$winPct%",
+                        "Avg Feel" to String.format(Locale.US, "%.1f", avgFeel)
+                    ),
+                    radarLabels = Skill.entries.map { it.short },
+                    primaryValues = Skill.entries.map { (teamAvg[it] ?: 0.0).toFloat() },
+                    primaryLabelValues = Skill.entries.map { String.format(Locale.US, "%.1f", teamAvg[it] ?: 0.0) },
+                    secondaryValues = Skill.entries.map { (allAvg[it] ?: 0.0).toFloat() },
+                    legendPrimary = "Mit $teammate",
+                    legendSecondary = "All-Time Avg",
+                    matches = teamMatches.reversed()
+                ),
+                onDismiss = { showShare = false }
+            )
         }
     }
 }
@@ -2073,7 +2126,7 @@ fun RivalDetailScreen(
     onBack: () -> Unit,
     onSelectMatch: (MatchRecord) -> Unit
 ) {
-    val context = LocalContext.current
+    var showShare by remember { mutableStateOf(false) }
     val rivalMatches = remember(allMatches, rivalName) {
         allMatches.filter { m -> opponentNames(m).any { it == rivalName } }
     }
@@ -2083,6 +2136,7 @@ fun RivalDetailScreen(
     val wins = rivalMatches.count { it.wonMatch }
     val losses = rivalMatches.size - wins
     val winPct = if (rivalMatches.isEmpty()) 0 else wins * 100 / rivalMatches.size
+    val avgFeel = if (rivalMatches.isEmpty()) 0.0 else rivalMatches.map { it.overallRating }.average()
 
     Column(
         modifier = Modifier
@@ -2101,9 +2155,7 @@ fun RivalDetailScreen(
                 Text("HEAD-TO-HEAD", style = MaterialTheme.typography.labelMedium, color = Clay)
                 Text(rivalName, style = MaterialTheme.typography.headlineMedium, color = Ink)
             }
-            IconButton(onClick = {
-                shareViaSheet(context, "Rival-Bilanz teilen", buildRivalShareText(rivalName, rivalMatches))
-            }) {
+            IconButton(onClick = { showShare = true }) {
                 Icon(Icons.Default.Share, "Share", tint = Ink)
             }
         }
@@ -2154,60 +2206,32 @@ fun RivalDetailScreen(
             item { Text("MATCHES AGAINST", style = MaterialTheme.typography.labelMedium, color = Clay) }
 
             items(rivalMatches.reversed()) { m ->
-                VintageCard(onClick = { onSelectMatch(m) }) {
-                    MatchRowContent(m)
-                }
+                MatchScoreTableCard(m, onClick = { onSelectMatch(m) })
             }
 
             item { Spacer(Modifier.height(90.dp)) }
         }
-    }
-}
 
-@Composable
-private fun MatchRowContent(m: MatchRecord) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text("vs ${m.opponentsLine}", style = MaterialTheme.typography.titleMedium, color = Ink)
-            if (m.matchType == MatchType.DOUBLES && m.partner.isNotBlank()) {
-                Text("with ${m.partner}", style = MaterialTheme.typography.labelSmall, color = Forest)
-            }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(10.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(surfaceColor(m.surface))
-                )
-                Text(
-                    "${m.surface.label} · ${m.scoreSummary}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = InkSoft
-                )
-            }
-            Text(
-                SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date(m.timestamp)),
-                style = MaterialTheme.typography.labelSmall,
-                color = InkSoft
-            )
-        }
-        Column(horizontalAlignment = Alignment.End) {
-            Text(
-                if (m.wonMatch) "WIN" else "LOSS",
-                style = MaterialTheme.typography.titleMedium,
-                color = if (m.wonMatch) Forest else Clay
-            )
-            Text(
-                String.format(Locale.US, "%.1f/10", m.overallRating),
-                style = MaterialTheme.typography.bodySmall,
-                color = InkSoft
+        if (showShare) {
+            SharePreviewDialog(
+                payload = SharePayload(
+                    title = "Gegen $rivalName",
+                    subtitle = "Head-to-Head",
+                    stats = listOf(
+                        "Matches" to "${rivalMatches.size}",
+                        "Wins" to "$wins",
+                        "Win %" to "$winPct%",
+                        "Avg Feel" to String.format(Locale.US, "%.1f", avgFeel)
+                    ),
+                    radarLabels = Skill.entries.map { it.short },
+                    primaryValues = Skill.entries.map { (rivalAvg[it] ?: 0.0).toFloat() },
+                    primaryLabelValues = Skill.entries.map { String.format(Locale.US, "%.1f", rivalAvg[it] ?: 0.0) },
+                    secondaryValues = Skill.entries.map { (allAvg[it] ?: 0.0).toFloat() },
+                    legendPrimary = "vs $rivalName",
+                    legendSecondary = "All-Time Avg",
+                    matches = rivalMatches.reversed()
+                ),
+                onDismiss = { showShare = false }
             )
         }
     }
@@ -2348,6 +2372,97 @@ fun MergeNamesScreen(
 }
 
 // ============================================================
+// Consistency helpers + chart
+// ============================================================
+
+private data class MonthConsistency(
+    val monthKey: String,
+    val label: String,
+    val score: Float?,
+    val count: Int
+)
+
+private fun computeMonthlyConsistency(matches: List<MatchRecord>): List<MonthConsistency> {
+    if (matches.isEmpty()) return emptyList()
+    val fmt = SimpleDateFormat("yyyy-MM", Locale.US)
+    val labelFmt = SimpleDateFormat("MMM", Locale.getDefault())
+    val grouped = matches.groupBy { fmt.format(Date(it.timestamp)) }
+    return grouped.entries
+        .sortedBy { it.key }
+        .takeLast(6)
+        .map { (key, list) ->
+            val ratings = list.map { it.overallRating }
+            val score = if (ratings.size >= 2) {
+                val mean = ratings.average()
+                val variance = ratings.map { (it - mean) * (it - mean) }.average()
+                val std = kotlin.math.sqrt(variance)
+                (10.0 - std).coerceIn(0.0, 10.0).toFloat()
+            } else null
+            val cal = Calendar.getInstance().apply { timeInMillis = list.first().timestamp }
+            MonthConsistency(key, labelFmt.format(cal.time), score, list.size)
+        }
+}
+
+private fun overallConsistency(matches: List<MatchRecord>): Float? {
+    if (matches.size < 2) return null
+    val ratings = matches.map { it.overallRating }
+    val mean = ratings.average()
+    val variance = ratings.map { (it - mean) * (it - mean) }.average()
+    val std = kotlin.math.sqrt(variance)
+    return (10.0 - std).coerceIn(0.0, 10.0).toFloat()
+}
+
+@Composable
+private fun ConsistencyChart(
+    entries: List<MonthConsistency>,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.Bottom,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        entries.forEach { entry ->
+            val frac = (entry.score ?: 0f) / 10f
+            Column(
+                modifier = Modifier.weight(1f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Bottom
+            ) {
+                Text(
+                    if (entry.score != null) String.format(Locale.US, "%.1f", entry.score) else "–",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = InkSoft
+                )
+                Spacer(Modifier.height(2.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(
+                            (100f * frac.coerceIn(0f, 1f))
+                                .coerceAtLeast(if (entry.score != null) 4f else 1f).dp
+                        )
+                        .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
+                        .background(
+                            when {
+                                entry.score == null -> ParchmentDeep
+                                entry.score >= 7f -> Forest
+                                entry.score >= 4f -> Gold
+                                else -> Clay
+                            }
+                        )
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(entry.label, style = MaterialTheme.typography.labelSmall, color = InkSoft)
+                if (entry.count > 1) {
+                    Text("${entry.count}m", style = MaterialTheme.typography.labelSmall, color = InkSoft)
+                }
+            }
+        }
+    }
+}
+
+// ============================================================
 // ALL-TIME SUMMARY
 // ============================================================
 
@@ -2468,6 +2583,35 @@ fun AllTimeSummaryScreen(
                     style = MaterialTheme.typography.labelSmall,
                     color = InkSoft
                 )
+            }
+        }
+
+        if (filtered.isNotEmpty()) {
+            VintageCard(title = "Consistency by Month") {
+                val monthly = remember(filtered) { computeMonthlyConsistency(filtered) }
+                val overall = remember(filtered) { overallConsistency(filtered) }
+                if (overall != null) {
+                    Text(
+                        String.format(Locale.US, "Overall consistency: %.1f / 10", overall),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Ink,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                } else {
+                    Text(
+                        "Need at least 2 matches for consistency score.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = InkSoft
+                    )
+                }
+                if (monthly.isNotEmpty()) {
+                    ConsistencyChart(
+                        entries = monthly,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(150.dp)
+                    )
+                }
             }
         }
 
