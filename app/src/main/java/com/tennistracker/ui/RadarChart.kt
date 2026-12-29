@@ -58,14 +58,14 @@ fun PlaystyleRadarChart(
                 path.close()
                 drawPath(
                     path = path,
-                    color = RuleLine.copy(alpha = if (frac == 1f) 0.95f else 0.5f),
+                    color = RuleLine.copy(alpha = if (frac == 1f) 0.55f else 0.25f),
                     style = Stroke(width = 1.dp.toPx())
                 )
             }
 
             for (i in 0 until n) {
                 drawLine(
-                    color = RuleLine.copy(alpha = 0.7f),
+                    color = RuleLine.copy(alpha = 0.35f),
                     start = center,
                     end = pointAt(i, 1f),
                     strokeWidth = 1.dp.toPx()
@@ -92,7 +92,7 @@ fun PlaystyleRadarChart(
                 drawPath(
                     path = path,
                     brush = Brush.radialGradient(
-                        colors = listOf(Forest.copy(alpha = 0.28f), ForestSoft.copy(alpha = 0.12f)),
+                        colors = listOf(Forest.copy(alpha = 0.24f), ForestSoft.copy(alpha = 0.10f)),
                         center = center,
                         radius = maxRadius
                     )
@@ -100,7 +100,12 @@ fun PlaystyleRadarChart(
                 drawPath(
                     path = path,
                     color = Forest,
-                    style = Stroke(width = 2.2.dp.toPx(), join = StrokeJoin.Round, cap = StrokeCap.Round)
+                    style = Stroke(
+                        width = 1.8.dp.toPx(),
+                        join = StrokeJoin.Round,
+                        cap = StrokeCap.Round,
+                        pathEffect = PathEffect.cornerPathEffect(5.dp.toPx())
+                    )
                 )
             }
 
@@ -113,7 +118,7 @@ fun PlaystyleRadarChart(
             drawPath(
                 path = primaryPath,
                 brush = Brush.radialGradient(
-                    colors = listOf(Clay.copy(alpha = 0.50f), ClayDark.copy(alpha = 0.20f)),
+                    colors = listOf(Clay.copy(alpha = 0.42f), ClayDark.copy(alpha = 0.15f)),
                     center = center,
                     radius = maxRadius
                 )
@@ -121,13 +126,18 @@ fun PlaystyleRadarChart(
             drawPath(
                 path = primaryPath,
                 color = Clay,
-                style = Stroke(width = 2.6.dp.toPx(), join = StrokeJoin.Round, cap = StrokeCap.Round)
+                style = Stroke(
+                    width = 2.2.dp.toPx(),
+                    join = StrokeJoin.Round,
+                    cap = StrokeCap.Round,
+                    pathEffect = PathEffect.cornerPathEffect(6.dp.toPx())
+                )
             )
 
             for (i in 0 until n) {
                 val p = pointAt(i, primaryValues.getOrElse(i) { 0f } / 10f)
-                drawCircle(color = Clay, radius = 4.5.dp.toPx(), center = p)
-                drawCircle(color = PaperCard, radius = 2.dp.toPx(), center = p)
+                drawCircle(color = Clay, radius = 3.dp.toPx(), center = p)
+                drawCircle(color = PaperCard, radius = 1.1.dp.toPx(), center = p)
             }
 
             val gap = 1.5.dp.toPx()
