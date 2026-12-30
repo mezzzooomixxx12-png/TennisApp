@@ -509,15 +509,10 @@ fun MenuScreen(
         VintageCard(title = "Court of Play") {
             CourtLoopAnimation(
                 surface = surfaceForCourt,
+                matches = matches,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(340.dp)
-            )
-            Text(
-                "Singles rally · ${surfaceForCourt.label}",
-                style = MaterialTheme.typography.labelSmall,
-                color = InkSoft,
-                modifier = Modifier.align(Alignment.CenterHorizontally)
             )
         }
 
