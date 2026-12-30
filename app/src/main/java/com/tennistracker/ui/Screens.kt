@@ -67,7 +67,7 @@ enum class AppTab(val title: String) {
     HISTORY("History"),
     TEAM("Players"),
     FOCUS("Fokus"),
-    SUMMARY("Summary")
+    SUMMARY("TL;DR")
 }
 
 // ============================================================
@@ -604,7 +604,7 @@ fun MenuScreen(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             VintageButton("Players", Modifier.weight(1f), onGoTeam, secondary = true)
-            VintageButton("Summary", Modifier.weight(1f), onGoSummary, secondary = true)
+            VintageButton("TL;DR", Modifier.weight(1f), onGoSummary, secondary = true)
         }
 
         Spacer(Modifier.height(100.dp))
