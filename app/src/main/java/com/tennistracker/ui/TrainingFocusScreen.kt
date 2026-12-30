@@ -80,8 +80,58 @@ fun TrainingFocusScreen(matches: List<MatchRecord>) {
                     }
                 }
             }
+            WinAnalysisCard(matches)
         }
 
         Spacer(Modifier.height(90.dp))
+    }
+}
+
+@Composable
+private fun WinAnalysisCard(matches: List<MatchRecord>) {
+    val (wins, losses) = matches.partition { it.wonMatch }
+
+    VintageCard(title = "Sieg-Analyse") {
+        if (wins.isEmpty() || losses.isEmpty()) {
+            Text("Dafür braucht es mindestens einen Sieg und eine Niederlage.", color = InkSoft)
+            return@VintageCard
+        }
+
+        fun avg(list: List<MatchRecord>, pick: (MatchRecord) -> Int) = list.map(pick).average()
+        val values: List<Pair<String, (MatchRecord) -> Int>> =
+            Skill.entries.map { s ->
+                s.label to { m: MatchRecord -> m.ratings[s] ?: 6 }
+            } + listOf(
+                "Energie" to { m: MatchRecord -> m.energy },
+                "Fokus" to { m: MatchRecord -> m.focus }
+            )
+        val rows = values
+            .map { (label, pick) -> Triple(label, avg(wins, pick), avg(losses, pick)) }
+            .sortedByDescending { it.second - it.third }
+        val top = rows.first()
+
+        Text(
+            if (top.second > top.third) "Größter Unterschied: ${top.first}"
+            else "Bisher ist kein Wert bei Siegen höher als bei Niederlagen.",
+            color = Clay,
+            style = MaterialTheme.typography.titleMedium
+        )
+        Text("${wins.size} Siege, ${losses.size} Niederlagen", color = InkSoft)
+
+        AnalysisRow("", "Sieg", "Niederl.", "Diff.")
+        rows.forEach { (label, w, l) ->
+            val diff = String.format(Locale.GERMANY, "%+.1f", w - l)
+            AnalysisRow(label, oneDecimal(w), oneDecimal(l), diff)
+        }
+    }
+}
+
+@Composable
+private fun AnalysisRow(label: String, win: String, loss: String, diff: String) {
+    Row(modifier = Modifier.fillMaxWidth()) {
+        Text(label, color = Ink, modifier = Modifier.weight(2f))
+        Text(win, color = Forest, modifier = Modifier.weight(1f))
+        Text(loss, color = Clay, modifier = Modifier.weight(1f))
+        Text(diff, color = InkSoft, modifier = Modifier.weight(1f))
     }
 }
