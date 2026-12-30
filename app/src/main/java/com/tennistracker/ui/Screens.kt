@@ -66,6 +66,7 @@ enum class AppTab(val title: String) {
     LOG("Log"),
     HISTORY("History"),
     TEAM("Players"),
+    FOCUS("Fokus"),
     SUMMARY("Summary")
 }
 
@@ -74,7 +75,7 @@ enum class AppTab(val title: String) {
 // ============================================================
 
 @Composable
-private fun VintageCard(
+internal fun VintageCard(
     title: String? = null,
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
