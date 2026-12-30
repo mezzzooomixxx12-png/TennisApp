@@ -3,6 +3,7 @@ package com.tennistracker
 import android.app.Application
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.People
@@ -149,6 +151,25 @@ class MainActivity : ComponentActivity() {
                         val t = teammateDetail
                         val r = rivalDetail
 
+                        // Zurück-Geste: gleiche Reihenfolge wie die Screens unten.
+                        // Im Menü ist der Handler aus, dort schließt die App wie gewohnt.
+                        BackHandler(
+                            enabled = mergeOpen || e != null || m != null ||
+                                t != null || r != null || tab != AppTab.MENU
+                        ) {
+                            when {
+                                mergeOpen -> mergeOpen = false
+                                e != null -> {
+                                    editTarget = null
+                                    detailMatch = e
+                                }
+                                m != null -> detailMatch = null
+                                t != null -> teammateDetail = null
+                                r != null -> rivalDetail = null
+                                else -> tab = AppTab.MENU
+                            }
+                        }
+
                         when {
                             mergeOpen -> {
                                 MergeNamesScreen(
@@ -166,7 +187,10 @@ class MainActivity : ComponentActivity() {
                                         editTarget = null
                                         detailMatch = updated
                                     },
-                                    onCancel = { editTarget = null }
+                                    onCancel = {
+                                        editTarget = null
+                                        detailMatch = e
+                                    }
                                 )
                             }
                             m != null -> {
@@ -235,6 +259,7 @@ class MainActivity : ComponentActivity() {
                                         onSelectRival = { rivalDetail = it },
                                         onOpenMerge = { mergeOpen = true }
                                     )
+                                    AppTab.FOCUS -> TrainingFocusScreen(matches = vm.matches)
                                     AppTab.SUMMARY -> AllTimeSummaryScreen(
                                         matches = vm.matches,
                                         weeklyHours = vm.weeklyHours
@@ -280,6 +305,13 @@ class MainActivity : ComponentActivity() {
                                             onClick = { tab = AppTab.TEAM },
                                             icon = { Icon(Icons.Default.People, null) },
                                             label = { Text("Team", style = MaterialTheme.typography.labelSmall) },
+                                            colors = itemColors
+                                        )
+                                        NavigationBarItem(
+                                            selected = tab == AppTab.FOCUS,
+                                            onClick = { tab = AppTab.FOCUS },
+                                            icon = { Icon(Icons.Default.FitnessCenter, null) },
+                                            label = { Text("Fokus", style = MaterialTheme.typography.labelSmall) },
                                             colors = itemColors
                                         )
                                         NavigationBarItem(
