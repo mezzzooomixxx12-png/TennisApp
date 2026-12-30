@@ -318,7 +318,7 @@ class MainActivity : ComponentActivity() {
                                             selected = tab == AppTab.SUMMARY,
                                             onClick = { tab = AppTab.SUMMARY },
                                             icon = { Icon(Icons.Default.BarChart, null) },
-                                            label = { Text("Summary", style = MaterialTheme.typography.labelSmall) },
+                                            label = { Text("TL;DR", style = MaterialTheme.typography.labelSmall) },
                                             colors = itemColors
                                         )
                                     }
