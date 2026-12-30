@@ -304,7 +304,7 @@ class MainActivity : ComponentActivity() {
                                             selected = tab == AppTab.TEAM,
                                             onClick = { tab = AppTab.TEAM },
                                             icon = { Icon(Icons.Default.People, null) },
-                                            label = { Text("Team", style = MaterialTheme.typography.labelSmall) },
+                                            label = { Text("Players", style = MaterialTheme.typography.labelSmall) },
                                             colors = itemColors
                                         )
                                         NavigationBarItem(
