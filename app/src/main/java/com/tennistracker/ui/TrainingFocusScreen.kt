@@ -89,7 +89,8 @@ fun TrainingFocusScreen(matches: List<MatchRecord>) {
 
 @Composable
 private fun WinAnalysisCard(matches: List<MatchRecord>) {
-    val (wins, losses) = matches.partition { it.wonMatch }
+    val competitive = matches.filter { !it.isTraining }
+    val (wins, losses) = competitive.partition { it.wonMatch }
 
     VintageCard(title = "Sieg-Analyse") {
         if (wins.isEmpty() || losses.isEmpty()) {
