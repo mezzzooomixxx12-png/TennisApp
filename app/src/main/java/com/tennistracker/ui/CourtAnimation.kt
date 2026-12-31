@@ -244,7 +244,11 @@ private fun ralliesFor(matches: List<MatchRecord>): List<Rally> {
         val points =
             if (m.wonMatch) listOf(win(ranked[0]), win(ranked[1]))
             else listOf(win(ranked[0]), loss(ranked.last()))
-        val type = if (doubles) "Doppel" else "Einzel"
+        val type = when (m.matchType) {
+            MatchType.DOUBLES -> "Doppel"
+            MatchType.TRAINING -> "Training"
+            MatchType.SINGLES -> "Einzel"
+        }
         val result = if (m.wonMatch) "Sieg" else "Niederlage"
         points.map { it.copy(title = "$type: ${it.title} · $result ${m.matchupLine}") }
     }
