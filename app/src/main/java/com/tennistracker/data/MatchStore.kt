@@ -50,6 +50,8 @@ class MatchStore(private val context: Context) {
         o.put("set1Opp", m.set1Opp)
         o.put("set2You", m.set2You)
         o.put("set2Opp", m.set2Opp)
+        if (m.set3You != null) o.put("set3You", m.set3You) else o.put("set3You", JSONObject.NULL)
+        if (m.set3Opp != null) o.put("set3Opp", m.set3Opp) else o.put("set3Opp", JSONObject.NULL)
         if (m.mtbYou != null) o.put("mtbYou", m.mtbYou) else o.put("mtbYou", JSONObject.NULL)
         if (m.mtbOpp != null) o.put("mtbOpp", m.mtbOpp) else o.put("mtbOpp", JSONObject.NULL)
         val r = JSONObject()
@@ -82,6 +84,8 @@ class MatchStore(private val context: Context) {
             set1Opp = o.optInt("set1Opp"),
             set2You = o.optInt("set2You"),
             set2Opp = o.optInt("set2Opp"),
+            set3You = if (o.has("set3You") && !o.isNull("set3You")) o.optInt("set3You") else null,
+            set3Opp = if (o.has("set3Opp") && !o.isNull("set3Opp")) o.optInt("set3Opp") else null,
             mtbYou = if (o.has("mtbYou") && !o.isNull("mtbYou")) o.optInt("mtbYou") else null,
             mtbOpp = if (o.has("mtbOpp") && !o.isNull("mtbOpp")) o.optInt("mtbOpp") else null,
             ratings = ratings,
@@ -112,7 +116,7 @@ class MatchStore(private val context: Context) {
 
     fun serializeBackup(matches: List<MatchRecord>, weeklyHours: Map<String, Float>): String {
         val root = JSONObject()
-        root.put("version", 1)
+        root.put("version", 2)
         root.put("exportedAt", System.currentTimeMillis())
         root.put("matches", serializeMatches(matches))
         val hours = JSONObject()
