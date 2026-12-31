@@ -52,6 +52,8 @@ data class MatchRecord(
     val set1Opp: Int,
     val set2You: Int,
     val set2Opp: Int,
+    val set3You: Int? = null,
+    val set3Opp: Int? = null,
     val mtbYou: Int?,
     val mtbOpp: Int?,
     val ratings: Map<Skill, Int>,
@@ -59,17 +61,46 @@ data class MatchRecord(
     val energy: Int = 6,
     val focus: Int = 6
 ) {
-    val setsWonYou: Int get() = listOf(set1You > set1Opp, set2You > set2Opp).count { it }
-    val setsWonOpp: Int get() = listOf(set1Opp > set1You, set2Opp > set2You).count { it }
-    val isSplitSets: Boolean get() = setsWonYou == 1 && setsWonOpp == 1
+    val isTraining: Boolean get() = matchType == MatchType.TRAINING
+
+    /** A training match may have only Set 1. A stored 0-0 Set 2 means it was not played. */
+    val set2Played: Boolean get() = !isTraining || set2You > 0 || set2Opp > 0
+
+    val hasSet3: Boolean get() = set3You != null && set3Opp != null
+
+    val set3Played: Boolean
+        get() = hasSet3 && (!isTraining || (set3You ?: 0) > 0 || (set3Opp ?: 0) > 0)
+
+    private val playedSets: Int
+        get() = 1 + (if (set2Played) 1 else 0) + (if (set3Played) 1 else 0)
+
+    val setsWonYou: Int
+        get() = listOf(
+            set1You > set1Opp,
+            set2Played && set2You > set2Opp,
+            set3Played && (set3You ?: 0) > (set3Opp ?: 0)
+        ).count { it }
+
+    val setsWonOpp: Int
+        get() = listOf(
+            set1Opp > set1You,
+            set2Played && set2Opp > set2You,
+            set3Played && (set3Opp ?: 0) > (set3You ?: 0)
+        ).count { it }
+
+    val isSplitSets: Boolean get() = playedSets == 2 && setsWonYou == 1 && setsWonOpp == 1
 
     val wonMatch: Boolean
         get() = if (isSplitSets) (mtbYou ?: 0) > (mtbOpp ?: 0) else setsWonYou > setsWonOpp
 
     val scoreSummary: String
         get() {
-            val sb = StringBuilder("$set1You-$set1Opp  $set2You-$set2Opp")
-            if (isSplitSets && mtbYou != null && mtbOpp != null) sb.append("  [$mtbYou-$mtbOpp]")
+            val sb = StringBuilder("$set1You-$set1Opp")
+            if (set2Played) sb.append("  $set2You-$set2Opp")
+            if (set3Played) sb.append("  ${set3You ?: 0}-${set3Opp ?: 0}")
+            if (!isTraining && isSplitSets && mtbYou != null && mtbOpp != null) {
+                sb.append("  [$mtbYou-$mtbOpp]")
+            }
             return sb.toString()
         }
 
@@ -130,6 +161,19 @@ data class MatchRecord(
             val hi = maxOf(you, opp)
             val diff = kotlin.math.abs(you - opp)
             return if (hi >= 10 && diff >= 2) null else "Match TB: 10+ points with 2-point lead"
+        }
+
+        /** Training matches accept any game score across one to three sets. */
+        fun validateTrainingScore(
+            set1You: Int,
+            set1Opp: Int,
+            set2You: Int,
+            set2Opp: Int,
+            set3You: Int?,
+            set3Opp: Int?
+        ): String? {
+            val total = set1You + set1Opp + set2You + set2Opp + (set3You ?: 0) + (set3Opp ?: 0)
+            return if (total > 0) null else "Enter at least one game"
         }
     }
 }
