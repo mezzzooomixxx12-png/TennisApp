@@ -210,6 +210,7 @@ private fun averageRatings(list: List<MatchRecord>): Map<Skill, Double> =
 private fun winStreak(matches: List<MatchRecord>): Int {
     var streak = 0
     for (m in matches.reversed()) {
+        if (m.isTraining) continue
         if (m.wonMatch) streak++ else break
     }
     return streak
@@ -269,11 +270,14 @@ fun ScoreboardBlock(
     modifier: Modifier = Modifier,
     compact: Boolean = false
 ) {
-    val columns = buildList {
-        add(match.set1You to match.set1Opp)
-        add(match.set2You to match.set2Opp)
-        if (match.isSplitSets && match.mtbYou != null && match.mtbOpp != null) {
-            add(match.mtbYou to match.mtbOpp)
+    val columns = buildList<Pair<String, Pair<Int, Int>>> {
+        add("S1" to (match.set1You to match.set1Opp))
+        if (match.set2Played) add("S2" to (match.set2You to match.set2Opp))
+        if (match.set3Played) add("S3" to ((match.set3You ?: 0) to (match.set3Opp ?: 0)))
+        val mtbY = match.mtbYou
+        val mtbO = match.mtbOpp
+        if (match.isSplitSets && mtbY != null && mtbO != null) {
+            add("MTB" to (mtbY to mtbO))
         }
     }
     val youLabel = if (match.matchType == MatchType.DOUBLES && match.partner.isNotBlank())
@@ -290,13 +294,9 @@ fun ScoreboardBlock(
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(1.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Spacer(Modifier.weight(1f))
-            columns.forEachIndexed { i, _ ->
+            columns.forEach { (label, _) ->
                 Text(
-                    when (i) {
-                        0 -> "S1"
-                        1 -> "S2"
-                        else -> "MTB"
-                    },
+                    label,
                     style = headerStyle,
                     color = InkSoft,
                     textAlign = TextAlign.Center,
@@ -314,7 +314,7 @@ fun ScoreboardBlock(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-            columns.forEachIndexed { _, pair ->
+            columns.forEach { (_, pair) ->
                 val (y, o) = pair
                 val won = y > o
                 Text(
@@ -337,7 +337,7 @@ fun ScoreboardBlock(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-            columns.forEachIndexed { _, pair ->
+            columns.forEach { (_, pair) ->
                 val (y, o) = pair
                 val won = o > y
                 Text(
@@ -381,24 +381,23 @@ private fun MatchScoreTableCard(
                     style = MaterialTheme.typography.labelSmall,
                     color = InkSoft
                 )
-                if (match.matchType == MatchType.TRAINING) {
-                    Text("·", style = MaterialTheme.typography.labelSmall, color = InkSoft)
-                    Text(
-                        "TRAINING",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Clay,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
             }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
-                    if (match.wonMatch) "WIN" else "LOSS",
+                    when {
+                        match.isTraining -> "TRAINING"
+                        match.wonMatch -> "WIN"
+                        else -> "LOSS"
+                    },
                     style = MaterialTheme.typography.labelMedium,
-                    color = if (match.wonMatch) Forest else Clay,
+                    color = when {
+                        match.isTraining -> Clay
+                        match.wonMatch -> Forest
+                        else -> Clay
+                    },
                     fontWeight = FontWeight.Bold
                 )
                 Text("·", style = MaterialTheme.typography.labelSmall, color = InkSoft)
@@ -441,9 +440,9 @@ fun MenuScreen(
     onGoSummary: () -> Unit
 ) {
     val total = matches.size
-    val wins = matches.count { it.wonMatch }
+    val wins = matches.count { !it.isTraining && it.wonMatch }
     val avg = if (total == 0) 0.0 else matches.map { it.overallRating }.average()
-    val recent = matches.takeLast(5)
+    val recent = matches.filter { !it.isTraining }.takeLast(5)
     val surfaceForCourt = matches.lastOrNull()?.surface ?: CourtSurface.CLAY
 
     val weekKey = remember { currentWeekKey() }
@@ -563,7 +562,7 @@ fun MenuScreen(
 
         VintageCard(title = "Recent Form") {
             if (recent.isEmpty()) {
-                Text("No matches recorded yet.", color = InkSoft)
+                Text("No singles or doubles matches recorded yet.", color = InkSoft)
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     recent.forEach { m ->
@@ -643,6 +642,25 @@ fun LogMatchScreen(
     var set1Opp by remember { mutableStateOf(initialRecord?.set1Opp ?: 4) }
     var set2You by remember { mutableStateOf(initialRecord?.set2You ?: 3) }
     var set2Opp by remember { mutableStateOf(initialRecord?.set2Opp ?: 6) }
+    var set3You by remember { mutableStateOf(initialRecord?.set3You ?: 6) }
+    var set3Opp by remember { mutableStateOf(initialRecord?.set3Opp ?: 4) }
+    var showSet2 by remember {
+        mutableStateOf(
+            initialRecord == null ||
+                initialRecord.matchType != MatchType.TRAINING ||
+                initialRecord.set2You > 0 ||
+                initialRecord.set2Opp > 0
+        )
+    }
+    var showSet3 by remember {
+        mutableStateOf(
+            initialRecord?.let { rec ->
+                val s3y = rec.set3You
+                val s3o = rec.set3Opp
+                s3y != null && s3o != null && (s3y > 0 || s3o > 0)
+            } ?: false
+        )
+    }
     var mtbYou by remember { mutableStateOf(initialRecord?.mtbYou ?: 10) }
     var mtbOpp by remember { mutableStateOf(initialRecord?.mtbOpp ?: 8) }
     var note by remember { mutableStateOf(initialRecord?.note ?: "") }
@@ -661,11 +679,26 @@ fun LogMatchScreen(
     val s1WonYou = set1You > set1Opp
     val s2WonYou = set2You > set2Opp
     val splitSets = s1WonYou != s2WonYou
+    val showMtb = matchType != MatchType.TRAINING && splitSets
 
-    val error = remember(set1You, set1Opp, set2You, set2Opp, splitSets, mtbYou, mtbOpp) {
-        MatchRecord.validateSet(set1You, set1Opp)
-            ?: MatchRecord.validateSet(set2You, set2Opp)
-            ?: if (splitSets) MatchRecord.validateMatchTiebreak(mtbYou, mtbOpp) else null
+    val error = remember(
+        matchType, set1You, set1Opp, set2You, set2Opp, set3You, set3Opp,
+        showSet2, showSet3, splitSets, mtbYou, mtbOpp
+    ) {
+        if (matchType == MatchType.TRAINING) {
+            MatchRecord.validateTrainingScore(
+                set1You,
+                set1Opp,
+                if (showSet2) set2You else 0,
+                if (showSet2) set2Opp else 0,
+                if (showSet3) set3You else null,
+                if (showSet3) set3Opp else null
+            )
+        } else {
+            MatchRecord.validateSet(set1You, set1Opp)
+                ?: MatchRecord.validateSet(set2You, set2Opp)
+                ?: if (splitSets) MatchRecord.validateMatchTiebreak(mtbYou, mtbOpp) else null
+        }
     }
 
     fun suggestionsFor(input: String): List<String> {
@@ -708,7 +741,13 @@ fun LogMatchScreen(
         }
 
         VintageCard(title = "Match Type") {
-            MatchTypeToggle(selected = matchType, onSelect = { matchType = it })
+            MatchTypeToggle(selected = matchType, onSelect = { selected ->
+                if (selected == MatchType.TRAINING && matchType != MatchType.TRAINING && initialRecord == null) {
+                    showSet2 = false
+                    showSet3 = false
+                }
+                matchType = selected
+            })
             if (matchType != MatchType.DOUBLES) {
                 if (matchType == MatchType.TRAINING) {
                     Text(
@@ -774,25 +813,60 @@ fun LogMatchScreen(
         }
 
         VintageCard(title = "Score") {
-            ScoreSetRow("Set 1", set1You, set1Opp, { set1You = it }, { set1Opp = it })
-            ScoreSetRow("Set 2", set2You, set2Opp, { set2You = it }, { set2Opp = it })
+            if (matchType == MatchType.TRAINING) {
+                ScoreSetRow("Set 1", set1You, set1Opp, { set1You = it }, { set1Opp = it }, max = 99)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    VintageChip(
+                        label = "Set 2",
+                        selected = showSet2,
+                        onClick = {
+                            val next = !showSet2
+                            showSet2 = next
+                            if (!next) showSet3 = false
+                        }
+                    )
+                    VintageChip(
+                        label = "Set 3",
+                        selected = showSet3,
+                        onClick = {
+                            val next = !showSet3
+                            showSet3 = next
+                            if (next) showSet2 = true
+                        }
+                    )
+                }
+                if (showSet2) {
+                    ScoreSetRow("Set 2", set2You, set2Opp, { set2You = it }, { set2Opp = it }, max = 99)
+                }
+                if (showSet3) {
+                    ScoreSetRow("Set 3", set3You, set3Opp, { set3You = it }, { set3Opp = it }, max = 99)
+                }
+                Text(
+                    "Training: any number of games per set (0–99), one to three sets. No 6/7-game set rule.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = InkSoft
+                )
+            } else {
+                ScoreSetRow("Set 1", set1You, set1Opp, { set1You = it }, { set1Opp = it })
+                ScoreSetRow("Set 2", set2You, set2Opp, { set2You = it }, { set2Opp = it })
 
-            AnimatedContent(
-                targetState = splitSets,
-                transitionSpec = { fadeIn() togetherWith fadeOut() },
-                label = "mtb"
-            ) { isSplit ->
-                if (isSplit) {
-                    Column {
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            "1–1 in sets → Match Tiebreak to 10 (2-point lead)",
-                            color = Clay,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        ScoreSetRow("Match TB", mtbYou, mtbOpp, { mtbYou = it }, { mtbOpp = it }, max = 20)
+                AnimatedContent(
+                    targetState = showMtb,
+                    transitionSpec = { fadeIn() togetherWith fadeOut() },
+                    label = "mtb"
+                ) { isSplit ->
+                    if (isSplit) {
+                        Column {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                "1–1 in sets → Match Tiebreak to 10 (2-point lead)",
+                                color = Clay,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            ScoreSetRow("Match TB", mtbYou, mtbOpp, { mtbYou = it }, { mtbOpp = it }, max = 20)
+                        }
                     }
                 }
             }
@@ -874,6 +948,7 @@ fun LogMatchScreen(
 
         Button(
             onClick = {
+                val training = matchType == MatchType.TRAINING
                 val record = MatchRecord(
                     id = initialRecord?.id ?: java.util.UUID.randomUUID().toString(),
                     timestamp = timestamp,
@@ -884,10 +959,12 @@ fun LogMatchScreen(
                     opponent2 = if (matchType == MatchType.DOUBLES) opponent2.trim() else "",
                     set1You = set1You,
                     set1Opp = set1Opp,
-                    set2You = set2You,
-                    set2Opp = set2Opp,
-                    mtbYou = if (splitSets) mtbYou else null,
-                    mtbOpp = if (splitSets) mtbOpp else null,
+                    set2You = if (training && !showSet2) 0 else set2You,
+                    set2Opp = if (training && !showSet2) 0 else set2Opp,
+                    set3You = if (training && showSet3) set3You else null,
+                    set3Opp = if (training && showSet3) set3Opp else null,
+                    mtbYou = if (showMtb) mtbYou else null,
+                    mtbOpp = if (showMtb) mtbOpp else null,
                     ratings = ratings.toMap(),
                     note = note.trim(),
                     energy = energy,
@@ -1288,9 +1365,17 @@ fun MatchSummaryScreen(
                 }
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
-                        if (match.wonMatch) "WIN" else "LOSS",
+                        when {
+                            match.isTraining -> "TRAINING"
+                            match.wonMatch -> "WIN"
+                            else -> "LOSS"
+                        },
                         style = MaterialTheme.typography.headlineSmall,
-                        color = if (match.wonMatch) Forest else Clay
+                        color = when {
+                            match.isTraining -> Clay
+                            match.wonMatch -> Forest
+                            else -> Clay
+                        }
                     )
                     Text(
                         String.format(Locale.US, "%.1f / 10", match.overallRating),
@@ -1996,9 +2081,11 @@ private fun RivalsList(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         items(grouped) { (name, list) ->
-            val wins = list.count { it.wonMatch }
-            val losses = list.size - wins
-            val winPct = if (list.isEmpty()) 0 else wins * 100 / list.size
+            val competitive = list.filter { !it.isTraining }
+            val trainingCount = list.size - competitive.size
+            val wins = competitive.count { it.wonMatch }
+            val losses = competitive.size - wins
+            val winPct = if (competitive.isEmpty()) -1 else wins * 100 / competitive.size
             VintageCard(onClick = { onSelect(name) }) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -2008,16 +2095,21 @@ private fun RivalsList(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(name, style = MaterialTheme.typography.titleLarge, color = Ink)
                         Text(
-                            "${list.size} matches · ${wins}W ${losses}L",
+                            "${competitive.size} matches · ${wins}W ${losses}L" +
+                                if (trainingCount > 0) " · $trainingCount Training" else "",
                             style = MaterialTheme.typography.bodySmall,
                             color = InkSoft
                         )
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         Text(
-                            "$winPct%",
+                            if (winPct < 0) "–" else "$winPct%",
                             style = MaterialTheme.typography.headlineSmall,
-                            color = if (wins >= losses) Forest else Clay
+                            color = when {
+                                winPct < 0 -> InkSoft
+                                wins >= losses -> Forest
+                                else -> Clay
+                            }
                         )
                         Text("win rate", style = MaterialTheme.typography.labelSmall, color = InkSoft)
                     }
@@ -2161,10 +2253,12 @@ fun RivalDetailScreen(
     val rivalAvg = remember(rivalMatches) { averageRatings(rivalMatches) }
     val allAvg = remember(allMatches) { averageRatings(allMatches) }
 
-    val wins = rivalMatches.count { it.wonMatch }
-    val losses = rivalMatches.size - wins
-    val winPct = if (rivalMatches.isEmpty()) 0 else wins * 100 / rivalMatches.size
-    val avgFeel = if (rivalMatches.isEmpty()) 0.0 else rivalMatches.map { it.overallRating }.average()
+    val competitive = rivalMatches.filter { !it.isTraining }
+    val trainingCount = rivalMatches.size - competitive.size
+    val wins = competitive.count { it.wonMatch }
+    val losses = competitive.size - wins
+    val winPct = if (competitive.isEmpty()) -1 else wins * 100 / competitive.size
+    val winPctLabel = if (winPct < 0) "–" else "$winPct%"
 
     Column(
         modifier = Modifier
@@ -2204,9 +2298,19 @@ fun RivalDetailScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    StatBox("Matches", "${rivalMatches.size}", Modifier.weight(1f))
+                    StatBox("Matches", "${competitive.size}", Modifier.weight(1f))
                     StatBox("Wins", "$wins", Modifier.weight(1f), Forest)
-                    StatBox("Win %", "$winPct%", Modifier.weight(1f), if (wins >= losses) Forest else Clay)
+                    StatBox(
+                        "Win %",
+                        winPctLabel,
+                        Modifier.weight(1f),
+                        when {
+                            winPct < 0 -> InkSoft
+                            wins >= losses -> Forest
+                            else -> Clay
+                        }
+                    )
+                    StatBox("Training", "$trainingCount", Modifier.weight(1f), Ink)
                 }
             }
 
@@ -2246,10 +2350,10 @@ fun RivalDetailScreen(
                     title = "Gegen $rivalName",
                     subtitle = "Head-to-Head",
                     stats = listOf(
-                        "Matches" to "${rivalMatches.size}",
+                        "Matches" to "${competitive.size}",
                         "Wins" to "$wins",
-                        "Win %" to "$winPct%",
-                        "Avg Feel" to String.format(Locale.US, "%.1f", avgFeel)
+                        "Win %" to winPctLabel,
+                        "Training" to "$trainingCount"
                     ),
                     radarLabels = Skill.entries.map { it.short },
                     primaryValues = Skill.entries.map { (rivalAvg[it] ?: 0.0).toFloat() },
@@ -2915,9 +3019,14 @@ private fun FormTrendChart(matches: List<MatchRecord>, modifier: Modifier = Modi
         }
 
         points.forEachIndexed { i, p ->
-            val won = recent[i].wonMatch
+            val m = recent[i]
+            val dotColor = when {
+                m.isTraining -> Gold
+                m.wonMatch -> Forest
+                else -> Clay
+            }
             drawCircle(
-                color = if (won) Forest else Clay,
+                color = dotColor,
                 radius = 5.dp.toPx(),
                 center = p
             )
