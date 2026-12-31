@@ -241,9 +241,17 @@ private fun ShareCard(payload: SharePayload) {
                             color = InkSoft
                         )
                         Text(
-                            if (m.wonMatch) "WIN" else "LOSS",
+                            when {
+                                m.isTraining -> "TRAINING"
+                                m.wonMatch -> "WIN"
+                                else -> "LOSS"
+                            },
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (m.wonMatch) Forest else Clay,
+                            color = when {
+                                m.isTraining -> Clay
+                                m.wonMatch -> Forest
+                                else -> Clay
+                            },
                             fontWeight = FontWeight.Bold
                         )
                     }
