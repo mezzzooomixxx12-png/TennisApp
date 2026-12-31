@@ -249,7 +249,7 @@ private fun ralliesFor(matches: List<MatchRecord>): List<Rally> {
             MatchType.TRAINING -> "Training"
             MatchType.SINGLES -> "Einzel"
         }
-        val result = if (m.wonMatch) "Sieg" else "Niederlage"
+        val result = if (m.isTraining) "Training" else if (m.wonMatch) "Sieg" else "Niederlage"
         points.map { it.copy(title = "$type: ${it.title} · $result ${m.matchupLine}") }
     }
     return rallies.ifEmpty { listOf(singlesWin(Skill.FOREHAND), singlesWin(Skill.SERVE)) }
