@@ -6,7 +6,8 @@ import java.util.UUID
 
 enum class MatchType(val label: String) {
     SINGLES("Singles"),
-    DOUBLES("Doubles")
+    DOUBLES("Doubles"),
+    TRAINING("Training")
 }
 
 enum class CourtSurface(val label: String) {
