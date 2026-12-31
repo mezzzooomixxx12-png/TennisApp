@@ -1,135 +1,136 @@
 package com.tennistracker.data
 
-import java.util.Calendar
-import java.util.Locale
-import java.util.UUID
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
 
-enum class MatchType(val label: String) {
-    SINGLES("Singles"),
-    DOUBLES("Doubles"),
-    TRAINING("Training")
-}
+data class BackupData(
+    val matches: List<MatchRecord>,
+    val weeklyHours: Map<String, Float>
+)
 
-enum class CourtSurface(val label: String) {
-    CLAY("Sand"),
-    HARD("Hard"),
-    GRASS("Grass"),
-    CARPET("Teppich")
-}
+class MatchStore(private val context: Context) {
+    private val file = File(context.filesDir, "tennis_matches.json")
+    private val hoursFile = File(context.filesDir, "weekly_hours.json")
 
-enum class Skill(val label: String, val short: String) {
-    FOREHAND("Forehand", "FOREHAND"),
-    BACKHAND("Backhand", "BACKHAND"),
-    SERVE("Serve", "SERVE"),
-    VOLLEY("Volley", "VOLLEY"),
-    SLICE("Slice", "SLICE"),
-    RETURN("Return", "RETURN"),
-    TACTIC("Tactic", "TACTIC")
-}
-
-fun weekKeyFor(millis: Long): String {
-    val cal = Calendar.getInstance().apply {
-        firstDayOfWeek = Calendar.MONDAY
-        minimalDaysInFirstWeek = 4
-        timeInMillis = millis
+    fun load(): List<MatchRecord> {
+        if (!file.exists()) return emptyList()
+        return try {
+            val arr = JSONArray(file.readText())
+            (0 until arr.length()).map { i -> matchFromJson(arr.getJSONObject(i)) }
+        } catch (_: Exception) {
+            emptyList()
+        }
     }
-    val year = cal.getWeekYear()
-    val week = cal.get(Calendar.WEEK_OF_YEAR)
-    return String.format(Locale.US, "%d-W%02d", year, week)
-}
 
-fun currentWeekKey(): String = weekKeyFor(System.currentTimeMillis())
-
-data class MatchRecord(
-    val id: String = UUID.randomUUID().toString(),
-    val timestamp: Long = System.currentTimeMillis(),
-    val matchType: MatchType = MatchType.SINGLES,
-    val surface: CourtSurface = CourtSurface.HARD,
-    val opponent: String,
-    val partner: String = "",
-    val opponent2: String = "",
-    val set1You: Int,
-    val set1Opp: Int,
-    val set2You: Int,
-    val set2Opp: Int,
-    val mtbYou: Int?,
-    val mtbOpp: Int?,
-    val ratings: Map<Skill, Int>,
-    val note: String = "",
-    val energy: Int = 6,
-    val focus: Int = 6
-) {
-    val setsWonYou: Int get() = listOf(set1You > set1Opp, set2You > set2Opp).count { it }
-    val setsWonOpp: Int get() = listOf(set1Opp > set1You, set2Opp > set2You).count { it }
-    val isSplitSets: Boolean get() = setsWonYou == 1 && setsWonOpp == 1
-
-    val wonMatch: Boolean
-        get() = if (isSplitSets) (mtbYou ?: 0) > (mtbOpp ?: 0) else setsWonYou > setsWonOpp
-
-    val scoreSummary: String
-        get() {
-            val sb = StringBuilder("$set1You-$set1Opp  $set2You-$set2Opp")
-            if (isSplitSets && mtbYou != null && mtbOpp != null) sb.append("  [$mtbYou-$mtbOpp]")
-            return sb.toString()
+    fun save(matches: List<MatchRecord>) {
+        try {
+            file.writeText(serializeMatches(matches).toString())
+        } catch (_: Exception) {
         }
+    }
 
-    val opponentsLine: String
-        get() = if (matchType == MatchType.DOUBLES) {
-            val o1 = opponent.trim()
-            val o2 = opponent2.trim()
-            when {
-                o1.isBlank() && o2.isBlank() -> "Opponents"
-                o2.isBlank() -> o1
-                o1.isBlank() -> o2
-                else -> "$o1 & $o2"
-            }
-        } else opponent.trim().ifBlank { "Opponent" }
+    fun serializeMatches(matches: List<MatchRecord>): JSONArray {
+        val arr = JSONArray()
+        matches.forEach { arr.put(matchToJson(it)) }
+        return arr
+    }
 
-    val teamLine: String
-        get() = if (matchType == MatchType.DOUBLES) {
-            val p = partner.trim()
-            if (p.isBlank()) "You" else "You & $p"
-        } else "You"
+    private fun matchToJson(m: MatchRecord): JSONObject {
+        val o = JSONObject()
+        o.put("id", m.id)
+        o.put("timestamp", m.timestamp)
+        o.put("matchType", m.matchType.name)
+        o.put("surface", m.surface.name)
+        o.put("opponent", m.opponent)
+        o.put("partner", m.partner)
+        o.put("opponent2", m.opponent2)
+        o.put("set1You", m.set1You)
+        o.put("set1Opp", m.set1Opp)
+        o.put("set2You", m.set2You)
+        o.put("set2Opp", m.set2Opp)
+        if (m.mtbYou != null) o.put("mtbYou", m.mtbYou) else o.put("mtbYou", JSONObject.NULL)
+        if (m.mtbOpp != null) o.put("mtbOpp", m.mtbOpp) else o.put("mtbOpp", JSONObject.NULL)
+        val r = JSONObject()
+        m.ratings.forEach { (k, v) -> r.put(k.name, v) }
+        o.put("ratings", r)
+        o.put("note", m.note)
+        o.put("energy", m.energy)
+        o.put("focus", m.focus)
+        return o
+    }
 
-    val matchupLine: String
-        get() = if (matchType == MatchType.DOUBLES) "$teamLine vs $opponentsLine"
-        else "vs $opponentsLine"
-
-    val overallRating: Double
-        get() = ratings.values.average().let { if (it.isNaN()) 0.0 else it }
-
-    val archetype: String
-        get() {
-            if (ratings.isEmpty()) return "TENNIS PLAYER"
-            val avg = ratings.values.average()
-            val min = ratings.values.minOrNull() ?: 0
-            val max = ratings.values.maxOrNull() ?: 0
-            if (avg >= 7.5 && (max - min) <= 2) return "ALL-COURT ACE"
-            val top = ratings.maxByOrNull { it.value }?.key
-            return when (top) {
-                Skill.FOREHAND -> "FORCEFUL BASELINER"
-                Skill.BACKHAND -> "BACKHAND SNIPER"
-                Skill.SERVE -> "BIG SERVER"
-                Skill.VOLLEY -> "NET DOMINATOR"
-                Skill.SLICE -> "CRAFTY SLICER"
-                Skill.RETURN -> "RETURN SPECIALIST"
-                Skill.TACTIC -> "MASTER TACTICIAN"
-                null -> "TENNIS PLAYER"
-            }
+    private fun matchFromJson(o: JSONObject): MatchRecord {
+        val ratingsObj = o.optJSONObject("ratings") ?: JSONObject()
+        val ratings = Skill.entries.associateWith { s ->
+            ratingsObj.optInt(s.name, 6).coerceIn(1, 10)
         }
+        val typeName = o.optString("matchType", MatchType.SINGLES.name)
+        val matchType = try { MatchType.valueOf(typeName) } catch (_: Exception) { MatchType.SINGLES }
+        val surfaceName = o.optString("surface", CourtSurface.HARD.name)
+        val courtSurface = try { CourtSurface.valueOf(surfaceName) } catch (_: Exception) { CourtSurface.HARD }
+        return MatchRecord(
+            id = o.optString("id"),
+            timestamp = o.optLong("timestamp"),
+            matchType = matchType,
+            surface = courtSurface,
+            opponent = o.optString("opponent", "Opponent"),
+            partner = o.optString("partner", ""),
+            opponent2 = o.optString("opponent2", ""),
+            set1You = o.optInt("set1You"),
+            set1Opp = o.optInt("set1Opp"),
+            set2You = o.optInt("set2You"),
+            set2Opp = o.optInt("set2Opp"),
+            mtbYou = if (o.has("mtbYou") && !o.isNull("mtbYou")) o.optInt("mtbYou") else null,
+            mtbOpp = if (o.has("mtbOpp") && !o.isNull("mtbOpp")) o.optInt("mtbOpp") else null,
+            ratings = ratings,
+            note = o.optString("note", ""),
+            energy = o.optInt("energy", 6).coerceIn(1, 10),
+            focus = o.optInt("focus", 6).coerceIn(1, 10)
+        )
+    }
 
-    companion object {
-        fun validateSet(you: Int, opp: Int): String? {
-            val hi = maxOf(you, opp)
-            val lo = minOf(you, opp)
-            val valid = (hi == 6 && lo <= 4) || (hi == 7 && lo == 5) || (hi == 7 && lo == 6)
-            return if (valid) null else "Set must be 6-0…4, 7-5 or 7-6"
+    fun loadWeeklyHours(): Map<String, Float> {
+        if (!hoursFile.exists()) return emptyMap()
+        return try {
+            val obj = JSONObject(hoursFile.readText())
+            obj.keys().asSequence().associateWith { k -> obj.optDouble(k, 0.0).toFloat() }
+        } catch (_: Exception) {
+            emptyMap()
         }
+    }
 
-        fun validateMatchTiebreak(you: Int, opp: Int): String? {
-            val hi = maxOf(you, opp)
-            val diff = kotlin.math.abs(you - opp)
-            return if (hi >= 10 && diff >= 2) null else "Match TB: 10+ points with 2-point lead"
+    fun saveWeeklyHours(map: Map<String, Float>) {
+        try {
+            val obj = JSONObject()
+            map.forEach { (k, v) -> obj.put(k, v.toDouble()) }
+            hoursFile.writeText(obj.toString())
+        } catch (_: Exception) {
+        }
+    }
+
+    fun serializeBackup(matches: List<MatchRecord>, weeklyHours: Map<String, Float>): String {
+        val root = JSONObject()
+        root.put("version", 1)
+        root.put("exportedAt", System.currentTimeMillis())
+        root.put("matches", serializeMatches(matches))
+        val hours = JSONObject()
+        weeklyHours.forEach { (k, v) -> hours.put(k, v.toDouble()) }
+        root.put("weeklyHours", hours)
+        return root.toString()
+    }
+
+    fun parseBackup(json: String): BackupData? {
+        return try {
+            val root = JSONObject(json)
+            val arr = root.optJSONArray("matches") ?: JSONArray()
+            val matches = (0 until arr.length()).map { i -> matchFromJson(arr.getJSONObject(i)) }
+            val hoursObj = root.optJSONObject("weeklyHours") ?: JSONObject()
+            val hours = hoursObj.keys().asSequence().associateWith { k -> hoursObj.optDouble(k, 0.0).toFloat() }
+            BackupData(matches, hours)
+        } catch (_: Exception) {
+            null
         }
     }
 }
