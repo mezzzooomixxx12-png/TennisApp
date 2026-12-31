@@ -381,6 +381,15 @@ private fun MatchScoreTableCard(
                     style = MaterialTheme.typography.labelSmall,
                     color = InkSoft
                 )
+                if (match.matchType == MatchType.TRAINING) {
+                    Text("·", style = MaterialTheme.typography.labelSmall, color = InkSoft)
+                    Text(
+                        "TRAINING",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Clay,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -682,7 +691,11 @@ fun LogMatchScreen(
             }
             Column {
                 Text(
-                    if (isEdit) "EDIT MATCH" else "RECORD MATCH",
+                    when {
+                        isEdit -> "EDIT MATCH"
+                        matchType == MatchType.TRAINING -> "RECORD TRAINING"
+                        else -> "RECORD MATCH"
+                    },
                     style = MaterialTheme.typography.headlineLarge,
                     color = Ink
                 )
@@ -696,7 +709,14 @@ fun LogMatchScreen(
 
         VintageCard(title = "Match Type") {
             MatchTypeToggle(selected = matchType, onSelect = { matchType = it })
-            if (matchType == MatchType.SINGLES) {
+            if (matchType != MatchType.DOUBLES) {
+                if (matchType == MatchType.TRAINING) {
+                    Text(
+                        "Training matches are always played against one opponent.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = InkSoft
+                    )
+                }
                 VintageField(
                     value = opponent,
                     onValueChange = { opponent = it },
@@ -1403,8 +1423,9 @@ private fun SurfacePerformanceCard(allMatches: List<MatchRecord>, highlight: Cou
         CourtSurface.entries.forEach { surface ->
             val list = grouped[surface] ?: return@forEach
             if (list.isEmpty()) return@forEach
-            val wins = list.count { it.wonMatch }
-            val winPct = wins * 100 / list.size
+            val competitive = list.filter { it.matchType != MatchType.TRAINING }
+            val wins = competitive.count { it.wonMatch }
+            val winPct = if (competitive.isEmpty()) -1 else wins * 100 / competitive.size
             val avgFeel = list.map { it.overallRating }.average()
             val isHighlight = surface == highlight
             Row(
@@ -1430,9 +1451,13 @@ private fun SurfacePerformanceCard(allMatches: List<MatchRecord>, highlight: Cou
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("${list.size}m", style = MaterialTheme.typography.labelSmall, color = InkSoft)
                     Text(
-                        "$winPct%",
+                        if (winPct < 0) "–" else "$winPct%",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = if (winPct >= 50) Forest else Clay,
+                        color = when {
+                            winPct < 0 -> InkSoft
+                            winPct >= 50 -> Forest
+                            else -> Clay
+                        },
                         fontWeight = FontWeight.Bold
                     )
                     Text(
@@ -1450,6 +1475,7 @@ private fun SurfacePerformanceCard(allMatches: List<MatchRecord>, highlight: Cou
 // HISTORY (with SAF export / import)
 // ============================================================
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HistoryScreen(
     matches: List<MatchRecord>,
@@ -1553,8 +1579,11 @@ fun HistoryScreen(
         HorizontalDivider(color = RuleLine, thickness = 1.dp)
         Spacer(Modifier.height(12.dp))
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf<MatchType?>(null, MatchType.SINGLES, MatchType.DOUBLES).forEach { opt ->
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            listOf<MatchType?>(null, MatchType.SINGLES, MatchType.DOUBLES, MatchType.TRAINING).forEach { opt ->
                 VintageChip(
                     label = opt?.label ?: "All",
                     selected = filter == opt,
@@ -2509,6 +2538,7 @@ private fun ConsistencyTrendChart(
 // ALL-TIME SUMMARY
 // ============================================================
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AllTimeSummaryScreen(
     matches: List<MatchRecord>,
@@ -2525,8 +2555,11 @@ fun AllTimeSummaryScreen(
         val recent = filtered.takeLast(5)
         averageRatings(recent)
     }
-    val wins = filtered.count { it.wonMatch }
-    val losses = filtered.size - wins
+    val competitive = filtered.filter { it.matchType != MatchType.TRAINING }
+    val trainingCount = filtered.count { it.matchType == MatchType.TRAINING }
+    val wins = competitive.count { it.wonMatch }
+    val losses = competitive.size - wins
+    val winRateLabel = if (competitive.isEmpty()) "–" else "${wins * 100 / competitive.size}%"
     val avgOverall = if (filtered.isEmpty()) 0.0 else filtered.map { it.overallRating }.average()
 
     Column(
@@ -2541,8 +2574,11 @@ fun AllTimeSummaryScreen(
         Text("ALL-TIME SUMMARY", style = MaterialTheme.typography.headlineLarge, color = Ink)
         HorizontalDivider(color = RuleLine, thickness = 1.dp)
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf<MatchType?>(null, MatchType.SINGLES, MatchType.DOUBLES).forEach { opt ->
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            listOf<MatchType?>(null, MatchType.SINGLES, MatchType.DOUBLES, MatchType.TRAINING).forEach { opt ->
                 VintageChip(
                     label = opt?.label ?: "All",
                     selected = filter == opt,
@@ -2686,7 +2722,7 @@ fun AllTimeSummaryScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 StatBox("Matches", "${filtered.size}", Modifier.weight(1f))
-                StatBox("Win Rate", "${wins * 100 / filtered.size}%", Modifier.weight(1f), Forest)
+                StatBox("Win Rate", winRateLabel, Modifier.weight(1f), if (competitive.isEmpty()) InkSoft else Forest)
                 StatBox("Avg Feel", String.format(Locale.US, "%.1f", avgOverall), Modifier.weight(1f), Clay)
             }
 
@@ -2695,6 +2731,7 @@ fun AllTimeSummaryScreen(
                     null -> "All-Time Match-Feel Graph"
                     MatchType.SINGLES -> "Singles Match-Feel Graph"
                     MatchType.DOUBLES -> "Doubles Match-Feel Graph"
+                    MatchType.TRAINING -> "Training Match-Feel Graph"
                 }
             ) {
                 PlaystyleRadarChart(
@@ -2729,6 +2766,10 @@ fun AllTimeSummaryScreen(
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("$losses", style = MaterialTheme.typography.headlineLarge, color = Clay)
                         Text("Losses", style = MaterialTheme.typography.labelSmall, color = InkSoft)
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("$trainingCount", style = MaterialTheme.typography.headlineLarge, color = Ink)
+                        Text("Training", style = MaterialTheme.typography.labelSmall, color = InkSoft)
                     }
                 }
             }
